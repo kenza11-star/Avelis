@@ -9,6 +9,7 @@ package org.krita.android;
 
 import android.annotation.SuppressLint;
 import android.app.ActivityManager;
+import android.app.AlertDialog;
 import android.app.ApplicationExitInfo;
 import android.app.ForegroundServiceStartNotAllowedException;
 import android.app.ServiceStartNotAllowedException;
@@ -16,6 +17,9 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Log;
 import android.view.InputDevice;
 import android.view.KeyEvent;
@@ -37,6 +41,39 @@ public class MainActivity extends QtActivity {
     private boolean haveLibsLoaded = false;
     private boolean serviceStarted = false;
     private boolean inFullScreen = false;
+
+    // Qt draws nothing until the main window exists, so without this the user
+    // only sees a black screen while plugins and resources are loading.
+    private static final long STARTUP_POLL_MS = 500;
+    private static final long STARTUP_SLOW_MS = 60000;
+    private final Handler startupHandler = new Handler(Looper.getMainLooper());
+    private AlertDialog startupDialog = null;
+    private long startupBegin = 0;
+
+    private final Runnable startupPoll = new Runnable() {
+        @Override
+        public void run() {
+            if (startupDialog == null) {
+                return;
+            }
+            boolean loaded = false;
+            try {
+                loaded = JNIWrappers.hasMainWindowLoaded();
+            } catch (UnsatisfiedLinkError e) {
+                // native libraries are not loaded yet
+            }
+            if (loaded) {
+                // give the main window a moment to draw its first frame
+                startupHandler.postDelayed(() -> dismissStartupDialog(), 1500);
+                return;
+            }
+            if (SystemClock.elapsedRealtime() - startupBegin >= STARTUP_SLOW_MS) {
+                startupDialog.setMessage("Masih memuat. Jika ada pesan yang tertutup, "
+                        + "tekan tombol Kembali untuk menyembunyikan layar ini.");
+            }
+            startupHandler.postDelayed(this, STARTUP_POLL_MS);
+        }
+    };
 
     @Override
     @SuppressLint("MissingSuperCall")
@@ -72,10 +109,41 @@ public class MainActivity extends QtActivity {
             // Full-screening the application here instead of after the main window is shown avoids
             // some ugly flicker as the Qt UI resizes itself.
             trySetFullScreen(true);
+            showStartupDialog();
             // Keep the service started so in an unfortunate case where we're not allowed to start a
             // foreground service, we can try to continue without it.
             Intent docSaverServiceIntent = new Intent(this, DocumentSaverService.class);
             startService(docSaverServiceIntent);
+        }
+    }
+
+    private void showStartupDialog() {
+        try {
+            startupDialog = new AlertDialog.Builder(this, AlertDialog.THEME_DEVICE_DEFAULT_DARK)
+                    .setTitle("Avelis")
+                    .setMessage("Memuat... Pembukaan pertama bisa memakan waktu beberapa menit.")
+                    .setView(new android.widget.ProgressBar(this))
+                    .create();
+            startupDialog.setCanceledOnTouchOutside(false);
+            startupDialog.setOnCancelListener(dialog -> startupDialog = null);
+            startupDialog.show();
+            startupBegin = SystemClock.elapsedRealtime();
+            startupHandler.postDelayed(startupPoll, STARTUP_POLL_MS);
+        } catch (Exception e) {
+            Log.e(TAG, "Failed to show startup dialog", e);
+            startupDialog = null;
+        }
+    }
+
+    private void dismissStartupDialog() {
+        startupHandler.removeCallbacksAndMessages(null);
+        if (startupDialog != null) {
+            try {
+                startupDialog.dismiss();
+            } catch (Exception e) {
+                Log.e(TAG, "Failed to dismiss startup dialog", e);
+            }
+            startupDialog = null;
         }
     }
 
@@ -149,6 +217,7 @@ public class MainActivity extends QtActivity {
         // is killed. This means, for us that the service has been stopped.
 
         Log.i(TAG, "[onDestroy]");
+        dismissStartupDialog();
         startServiceGeneric(DocumentSaverService.KILL_PROCESS);
 
         super.onDestroy();
