@@ -161,8 +161,7 @@ void resetRotation()
 #ifdef Q_OS_ANDROID
 extern "C" JNIEXPORT void JNICALL
 Java_org_krita_android_JNIWrappers_saveState(JNIEnv* /*env*/,
-                                             jobject /*obj*/,
-                                             jint    /*n*/)
+                                             jclass /*clazz*/)
 {
     if (!KisPart::exists()) return;
 
@@ -170,7 +169,9 @@ Java_org_krita_android_JNIWrappers_saveState(JNIEnv* /*env*/,
     QList<QPointer<KisDocument>> list = kisPart->documents();
     for (QPointer<KisDocument> &doc: list)
     {
-        doc->autoSaveOnPause();
+        if (doc) {
+            doc->autoSaveOnPause();
+        }
     }
 
     const QString configPath = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
@@ -180,20 +181,14 @@ Java_org_krita_android_JNIWrappers_saveState(JNIEnv* /*env*/,
 
 extern "C" JNIEXPORT jboolean JNICALL
 Java_org_krita_android_JNIWrappers_hasMainWindowLoaded(JNIEnv * /*env*/,
-                                                       jobject /*obj*/,
-                                                       jint /*n*/)
+                                                       jclass /*clazz*/)
 {
-    if (!KisPart::exists()) {
-        return false;
-    }
-
-    KisMainWindow *mainWindow = KisPart::instance()->currentMainwindow();
-    return (bool)mainWindow;
+    return KisPart::hasMainWindowLoaded();
 }
 
 extern "C" JNIEXPORT void JNICALL
 Java_org_krita_android_JNIWrappers_openFileFromIntent(JNIEnv* /*env*/,
-                                                      jobject /*obj*/,
+                                                      jclass /*clazz*/,
                                                       jstring str)
 {
     QAndroidJniObject jUri(str);

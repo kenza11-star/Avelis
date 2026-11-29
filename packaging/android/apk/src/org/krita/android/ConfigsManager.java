@@ -30,8 +30,6 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.util.HashSet;
-import java.util.Set;
 
 /**
  * Copies the default configurations from assets to INTERNAL_STORAGE
@@ -158,11 +156,10 @@ class ConfigsManager {
 
     private void copyAssets() {
         AssetManager assetManager = mActivity.getAssets();
-        Set<String> handledPaths = new HashSet<String>();
-        recurse(assetManager, handledPaths, "");
+        recurse(assetManager, "", new byte[16 * 1024]);
     }
 
-    private void recurse(AssetManager assetManager, Set<String> handledPaths, String path) {
+    private void recurse(AssetManager assetManager, String path, byte[] buffer) {
         try {
             String[] assets = assetManager.list(path);
             if (assets == null) {
@@ -170,15 +167,13 @@ class ConfigsManager {
             }
             // no assets inside, so a file
             if (assets.length == 0) {
-                copyFile(path);
-                handledPaths.add(path);
+                copyFile(path, buffer);
             } else {
                 for (String asset : assets) {
                     if (asset.length() > 0) {
                         String childPath = toPath(path, asset);
                         if (childPath != null) {
-                            recurse(assetManager, handledPaths, childPath);
-                        } else {
+                            recurse(assetManager, childPath, buffer);
                         }
                     }
                 }
@@ -221,7 +216,7 @@ class ConfigsManager {
         }
     }
 
-    private void copyFile(String name) throws IOException {
+    private void copyFile(String name, byte[] buffer) throws IOException {
         InputStream in = null;
         OutputStream out = null;
         try {
@@ -236,7 +231,6 @@ class ConfigsManager {
             }
 
             out = new FileOutputStream(fileSavePath);
-            byte[] buffer = new byte[4 * 1024];
             int read;
             while ((read = in.read(buffer)) != -1) {
                 out.write(buffer, 0, read);

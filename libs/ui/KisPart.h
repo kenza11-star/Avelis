@@ -133,6 +133,10 @@ public:
      */
     int mainwindowCount() const;
 
+#ifdef Q_OS_ANDROID
+    static bool hasMainWindowLoaded();
+#endif
+
     void addRecentURLToAllMainWindows(QUrl url, QUrl oldUrl = QUrl());
 
     /**

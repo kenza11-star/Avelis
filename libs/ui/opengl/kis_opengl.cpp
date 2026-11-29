@@ -150,7 +150,7 @@ void KisOpenGL::initialize()
 
 #ifdef Q_OS_WIN
 
-    if (!qEnvironmentVariableIsSet("KRITA_UNLOCK_TEXTURE_BUFFERS") &&
+    if (openGLCheckResult && !qEnvironmentVariableIsSet("KRITA_UNLOCK_TEXTURE_BUFFERS") &&
         openGLCheckResult->rendererString().toUpper().contains("ANGLE")) {
 
         // Angle should always be openGLES...
@@ -310,8 +310,7 @@ void KisOpenGL::initializeContext(QOpenGLContext *ctx)
     QOpenGLFunctions *f = ctx->functions();
     f->initializeOpenGLFunctions();
 
-    if (openGLCheckResult->supportsBufferInvalidation()) {
-        QOpenGLContext *ctx = QOpenGLContext::currentContext();
+    if (openGLCheckResult && openGLCheckResult->supportsBufferInvalidation()) {
         g_glInvalidateBufferData = (PFNGLINVALIDATEBUFFERDATAPROC)ctx->getProcAddress("glInvalidateBufferData");
     }
 
@@ -320,7 +319,7 @@ void KisOpenGL::initializeContext(QOpenGLContext *ctx)
         QString vendor((const char*)f->glGetString(GL_VENDOR));
         log.write(vendor.toLatin1());
         log.write(", ");
-        log.write(openGLCheckResult->rendererString().toLatin1());
+        log.write(reinterpret_cast<const char *>(f->glGetString(GL_RENDERER)));
         log.write(", ");
         QString version((const char*)f->glGetString(GL_VERSION));
         log.write(version.toLatin1());
@@ -1211,5 +1210,5 @@ void KisOpenGL::setDefaultSurfaceConfig(const KisOpenGL::RendererConfig &config)
 
 bool KisOpenGL::hasOpenGL()
 {
-    return openGLCheckResult->isSupportedVersion();
+    return openGLCheckResult && openGLCheckResult->isSupportedVersion();
 }

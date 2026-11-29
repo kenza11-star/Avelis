@@ -82,6 +82,13 @@
 #include "KisPlaybackEngineMLT.h"
 #endif
 
+#ifdef Q_OS_ANDROID
+#include <atomic>
+
+// Written by the Qt thread and polled by the Android activity.
+static std::atomic<bool> s_hasMainWindowLoaded{false};
+#endif
+
 Q_GLOBAL_STATIC(KisPart, s_instance)
 
 
@@ -173,6 +180,9 @@ KisPart::KisPart()
 
 KisPart::~KisPart()
 {
+#ifdef Q_OS_ANDROID
+    s_hasMainWindowLoaded.store(false, std::memory_order_relaxed);
+#endif
     while (!d->documents.isEmpty()) {
         delete d->documents.takeFirst();
     }
@@ -263,6 +273,9 @@ KisMainWindow *KisPart::createMainWindow(QUuid id)
 
     mw->synchronizeDynamicActions();
 
+#ifdef Q_OS_ANDROID
+    s_hasMainWindowLoaded.store(true, std::memory_order_relaxed);
+#endif
     return mw;
 }
 
@@ -440,8 +453,18 @@ void KisPart::removeMainWindow(KisMainWindow *mainWindow)
     dbgUI <<"mainWindow" << (void*)mainWindow <<"removed from doc" << this;
     if (mainWindow) {
         d->mainWindows.removeAll(mainWindow);
+#ifdef Q_OS_ANDROID
+        s_hasMainWindowLoaded.store(!d->mainWindows.isEmpty(), std::memory_order_relaxed);
+#endif
     }
 }
+
+#ifdef Q_OS_ANDROID
+bool KisPart::hasMainWindowLoaded()
+{
+    return s_hasMainWindowLoaded.load(std::memory_order_relaxed);
+}
+#endif
 
 const QList<QPointer<KisMainWindow> > &KisPart::mainWindows() const
 {

@@ -90,7 +90,6 @@ public class MainActivity extends QtActivity {
 
         SDLAudioManager.initialize();
         SDLAudioManager.setContext(this);
-        SDLAudioManager.nativeSetupJNI();
 
         super.onCreate(savedInstanceState);
         Log.i(TAG, "TouchSlop: " + ViewConfiguration.get(this).getScaledTouchSlop());
@@ -253,6 +252,8 @@ public class MainActivity extends QtActivity {
     }
 
     public void copyAssets() {
+        // Native main calls this after Qt has loaded the application's libraries.
+        SDLAudioManager.nativeSetupJNI();
         new ConfigsManager(this).handleAssets();
     }
 
