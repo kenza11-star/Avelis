@@ -27,6 +27,8 @@ namespace
 KisMobileChromeHost::KisMobileChromeHost(KisMainWindow *window, QObject *parent)
     : QObject(parent)
     , m_window(window)
+    , m_centralWidget(window ? window->centralWidget() : nullptr)
+    , m_centralMargins(m_centralWidget ? m_centralWidget->contentsMargins() : QMargins())
     , m_useSeparateWindows(KisPlatformPluginInterfaceFactory::instance()->surfaceColorManagedByOS())
 {
     m_topBar = new KisMobileTopBar(m_useSeparateWindows ? nullptr : m_window.data());
@@ -66,13 +68,13 @@ KisMobileChromeHost::KisMobileChromeHost(KisMainWindow *window, QObject *parent)
     });
 
     relayout();
-
-    m_topBar->show();
-    m_bottomBar->show();
 }
 
 KisMobileChromeHost::~KisMobileChromeHost()
 {
+    if (m_centralWidget) {
+        m_centralWidget->setContentsMargins(m_centralMargins);
+    }
     delete m_restoreButton;
     delete m_sheet;
     delete m_scrim;
@@ -129,6 +131,18 @@ void KisMobileChromeHost::setBarsVisible(bool visible)
 bool KisMobileChromeHost::barsVisible() const
 {
     return m_barsVisible;
+}
+
+void KisMobileChromeHost::setEditorActive(bool active)
+{
+    if (m_editorActive == active) {
+        return;
+    }
+    m_editorActive = active;
+    if (!active && m_sheetOpen) {
+        hideSheet();
+    }
+    relayout();
 }
 
 QWidget *KisMobileChromeHost::createChromeWidget() const
@@ -217,16 +231,21 @@ void KisMobileChromeHost::updateChromeVisibility()
 {
     const bool windowVisible = m_window && m_window->isVisible() && !m_window->isMinimized();
 
-    if (m_barsVisible && windowVisible) {
-        if (!m_topBar->isVisible()) m_topBar->show();
-        if (!m_bottomBar->isVisible()) m_bottomBar->show();
-    } else {
-        m_topBar->hide();
-        m_bottomBar->hide();
+    const bool topVisible = !m_editorActive || m_barsVisible;
+    const bool bottomVisible = m_editorActive && m_barsVisible;
+    m_topBar->undoButton()->setVisible(m_editorActive);
+    m_topBar->redoButton()->setVisible(m_editorActive);
+    m_topBar->canvasOnlyButton()->setVisible(m_editorActive);
+    m_topBar->setVisible(windowVisible && topVisible);
+    m_bottomBar->setVisible(windowVisible && bottomVisible);
+    if (m_centralWidget) {
+        const QMargins insets(0, topVisible ? m_topBar->height() : 0,
+                              0, bottomVisible ? m_bottomBar->height() : 0);
+        m_centralWidget->setContentsMargins(m_centralMargins + insets);
     }
 
     // always leave a way back from the immersive mode
-    const bool showRestore = !m_barsVisible && windowVisible;
+    const bool showRestore = m_editorActive && !m_barsVisible && windowVisible;
     if (showRestore != m_restoreButton->isVisible()) {
         m_restoreButton->setVisible(showRestore);
     }
@@ -248,6 +267,7 @@ bool KisMobileChromeHost::eventFilter(QObject *watched, QEvent *event)
         case QEvent::Resize:
         case QEvent::Move:
         case QEvent::Show:
+        case QEvent::Hide:
         case QEvent::WindowStateChange:
         case QEvent::ActivationChange:
         case QEvent::ScreenChangeInternal:

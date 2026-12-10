@@ -376,6 +376,9 @@ KisMainWindow::KisMainWindow(QUuid uuid)
     connect(d->workspacemodel, SIGNAL(rowsRemoved(QModelIndex,int,int)), this, SLOT(updateWindowMenu()));
 
     d->viewManager = new KisViewManager(this, actionCollection());
+#ifdef Q_OS_ANDROID
+    KisAndroidUtils::logStartupMilestone("View manager and its actions initialized");
+#endif
     KConfigGroup group( KSharedConfig::openConfig(), "theme");
 #ifndef Q_OS_HAIKU
     d->themeManager = new Digikam::ThemeManager(group.readEntry("Theme", "Krita dark"), this);
@@ -510,6 +513,9 @@ KisMainWindow::KisMainWindow(QUuid uuid)
     actionCollection()->addAssociatedWidget(d->canvasWindow);
 
     createActions();
+#ifdef Q_OS_ANDROID
+    KisAndroidUtils::logStartupMilestone("Window dockers and actions registered");
+#endif
 
     // the welcome screen needs to grab actions...so make sure this line goes after the createAction() so they exist
     d->welcomePage->setMainWindow(this);
@@ -585,6 +591,9 @@ KisMainWindow::KisMainWindow(QUuid uuid)
     setXMLFile(":/kxmlgui5/krita5.xmlgui");
 
     guiFactory()->addClient(this);
+#ifdef Q_OS_ANDROID
+    KisAndroidUtils::logStartupMilestone("Window menus and toolbars built");
+#endif
     applyActionIconOverridesFromLocalXML();
     connect(guiFactory(), SIGNAL(makingChanges(bool)), SLOT(slotXmlGuiMakingChanges(bool)));
 
@@ -1826,6 +1835,11 @@ void KisMainWindow::switchTab(int index)
     tabBar->setCurrentIndex(index);
 }
 
+bool KisMainWindow::isShowingWelcomeScreen() const
+{
+    return d->widgetStack->currentWidget() == d->welcomeScroller;
+}
+
 void KisMainWindow::showWelcomeScreen(bool show)
 {
     const int currentIndex = show ? 0 : 1;
@@ -1841,6 +1855,7 @@ void KisMainWindow::showWelcomeScreen(bool show)
             setMainWindowLayoutForCurrentMainWidget(currentIndex, true);
         }
         setUpdatesEnabled(true);
+        Q_EMIT welcomeScreenVisibilityChanged(show);
     }
 }
 

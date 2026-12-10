@@ -80,7 +80,6 @@ private:
     void showDesktopChrome();
     void rememberAndHide(QWidget *widget);
     void openSheet(QWidget *content, const QString &title);
-    void createSheets();
     void destroySheets();
     void wireChrome();
 

@@ -36,8 +36,10 @@ public:
 
 protected:
     void paintEvent(QPaintEvent *event) override;
+    void resizeEvent(QResizeEvent *event) override;
 
 private:
+    QString m_documentTitle;
     QLabel *m_titleLabel {nullptr};
     QToolButton *m_menuButton {nullptr};
     QToolButton *m_undoButton {nullptr};
@@ -74,6 +76,7 @@ public:
 
 protected:
     void paintEvent(QPaintEvent *event) override;
+    void resizeEvent(QResizeEvent *event) override;
 
 private:
     QWidget *m_sliderStrip {nullptr};

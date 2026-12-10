@@ -1762,11 +1762,7 @@ void KisConfig::setAndroidScalingTargetScale(qreal value)
 
 bool KisConfig::androidScalingAskOnStartup(bool defaultValue) const
 {
-    if (defaultValue) {
-        return true;
-    } else {
-        return m_cfg.readEntry("androidScalingAskOnStartup", true);
-    }
+    return !defaultValue && m_cfg.readEntry("androidScalingAskOnStartup", false);
 }
 
 void KisConfig::setAndroidScalingAskOnStartup(bool value)

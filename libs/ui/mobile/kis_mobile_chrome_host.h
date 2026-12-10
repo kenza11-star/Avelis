@@ -9,6 +9,7 @@
 
 #include <QPointer>
 #include <QObject>
+#include <QMargins>
 
 class KisMainWindow;
 class KisMobileBottomBar;
@@ -47,6 +48,7 @@ public:
     /// hide all chrome (immersive drawing mode), the restore button stays
     void setBarsVisible(bool visible);
     bool barsVisible() const;
+    void setEditorActive(bool active);
 
     void relayout();
 
@@ -67,6 +69,8 @@ private:
 
 private:
     QPointer<KisMainWindow> m_window;
+    QPointer<QWidget> m_centralWidget;
+    QMargins m_centralMargins;
     QWidget *m_container {nullptr};
     bool m_useSeparateWindows {false};
 
@@ -77,6 +81,7 @@ private:
     QToolButton *m_restoreButton {nullptr};
 
     bool m_barsVisible {true};
+    bool m_editorActive {false};
     bool m_sheetOpen {false};
 };
 

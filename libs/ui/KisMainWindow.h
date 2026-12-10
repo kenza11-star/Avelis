@@ -130,6 +130,7 @@ public:
     KoCanvasResourceProvider *resourceManager() const;
 
     int viewCount() const;
+    bool isShowingWelcomeScreen() const;
 
     void saveWindowState(bool restoreNormalState =false);
 
@@ -204,6 +205,7 @@ Q_SIGNALS:
 
     /// emitted when the current view has changed
     void activeViewChanged();
+    void welcomeScreenVisibilityChanged(bool visible);
 
 public Q_SLOTS:
 

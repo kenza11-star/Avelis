@@ -84,11 +84,6 @@ void KisMobileUiManager::install(KisMainWindow *window)
         layout->setSpacing(0);
     }
 
-#ifdef Q_OS_ANDROID
-    // immersive drawing surface like other phone painting apps
-    m_window->setWindowState(Qt::WindowFullScreen);
-#endif
-
     // dialogs and remaining desktop widgets follow the phone theme
     KisMobileStyle::applyApplicationTheme();
 
@@ -98,7 +93,9 @@ void KisMobileUiManager::install(KisMainWindow *window)
     }
 
     m_chromeHost = new KisMobileChromeHost(window, this);
-    createSheets();
+    m_chromeHost->setEditorActive(!window->isShowingWelcomeScreen());
+    connect(window, &KisMainWindow::welcomeScreenVisibilityChanged, m_chromeHost,
+            [chrome = m_chromeHost](bool visible) { chrome->setEditorActive(!visible); });
     wireChrome();
 
     connect(m_chromeHost, &KisMobileChromeHost::sheetClosed,
@@ -209,6 +206,9 @@ void KisMobileUiManager::showDesktopChrome()
         QWidget *widget = it.key();
         if (!widget) continue;
         widget->removeEventFilter(this);
+        if (QDockWidget *dock = qobject_cast<QDockWidget *>(widget)) {
+            disconnect(dock->toggleViewAction(), nullptr, this, nullptr);
+        }
         widget->setVisible(it.value());
     }
 }
@@ -220,6 +220,11 @@ void KisMobileUiManager::rememberAndHide(QWidget *widget)
     if (!m_desktopChrome.contains(widget)) {
         m_desktopChrome.insert(widget, widget->isVisible());
         widget->installEventFilter(this);
+        if (QDockWidget *dock = qobject_cast<QDockWidget *>(widget)) {
+            connect(dock->toggleViewAction(), &QAction::triggered, this, [this, dock]() {
+                presentDockerInSheet(dock);
+            });
+        }
     }
     widget->hide();
 }
@@ -237,9 +242,6 @@ bool KisMobileUiManager::eventFilter(QObject *watched, QEvent *event)
     // Krita actions (canvas-only mode, view changes, …) try to re-show it.
     if (m_desktopChrome.contains(widget)) {
         widget->hide();
-        if (QDockWidget *dock = qobject_cast<QDockWidget *>(widget)) {
-            presentDockerInSheet(dock);
-        }
         return true;
     }
 
@@ -332,40 +334,6 @@ void KisMobileUiManager::slotRehideDesktopChrome()
 /* sheets                                                         */
 /******************************************************************/
 
-void KisMobileUiManager::createSheets()
-{
-    KisViewManager *viewManager = m_window ? m_window->viewManager() : nullptr;
-
-    m_toolsSheet = new KisMobileToolsSheet(viewManager);
-    m_brushSheet = new KisMobileBrushSheet();
-    m_colorSheet = new KisMobileColorSheet();
-    m_layersSheet = new KisMobileLayersSheet();
-    m_moreSheet = new KisMobileMoreSheet(viewManager);
-
-    if (m_layersSheet) {
-        m_layersSheet->setViewManager(viewManager);
-    }
-
-    connect(m_brushSheet, &KisMobileBrushSheet::finished, this, [this]() {
-        if (m_chromeHost) m_chromeHost->hideSheet();
-    });
-
-    connect(m_toolsSheet, &KisMobileToolsSheet::finished, this, [this]() {
-        if (m_chromeHost) m_chromeHost->hideSheet();
-    });
-
-    connect(m_moreSheet, &KisMobileMoreSheet::finished, this, [this]() {
-        if (m_chromeHost) m_chromeHost->hideSheet();
-    });
-
-    connect(m_moreSheet, &KisMobileMoreSheet::hideUiRequested, this, [this]() {
-        if (m_chromeHost) {
-            m_chromeHost->hideSheet();
-            m_chromeHost->setBarsVisible(false);
-        }
-    });
-}
-
 void KisMobileUiManager::destroySheets()
 {
     delete m_toolsSheet.data();
@@ -390,35 +358,60 @@ void KisMobileUiManager::openSheet(QWidget *content, const QString &title)
 
 void KisMobileUiManager::slotOpenToolsSheet()
 {
+    if (!m_toolsSheet) {
+        m_toolsSheet = new KisMobileToolsSheet(m_window->viewManager());
+        connect(m_toolsSheet, &KisMobileToolsSheet::finished,
+                m_chromeHost, &KisMobileChromeHost::hideSheet);
+    }
     openSheet(m_toolsSheet, i18n("Tools"));
 }
 
 void KisMobileUiManager::slotOpenBrushSheet()
 {
-    if (m_brushSheet) {
-        m_brushSheet->aboutToShow();
+    if (!m_brushSheet) {
+        m_brushSheet = new KisMobileBrushSheet();
+        m_brushSheet->setResourceProvider(m_provider);
+        m_brushSheet->setPaintOpBox(m_window->viewManager()->paintOpBox());
+        connect(m_brushSheet, &KisMobileBrushSheet::finished,
+                m_chromeHost, &KisMobileChromeHost::hideSheet);
     }
+    m_brushSheet->aboutToShow();
     openSheet(m_brushSheet, i18n("Brushes"));
 }
 
 void KisMobileUiManager::slotOpenColorSheet()
 {
-    if (m_colorSheet) {
-        m_colorSheet->aboutToShow();
+    if (!m_colorSheet) {
+        m_colorSheet = new KisMobileColorSheet();
+        m_colorSheet->setResourceProvider(m_provider);
     }
+    m_colorSheet->aboutToShow();
     openSheet(m_colorSheet, i18n("Color"));
 }
 
 void KisMobileUiManager::slotOpenLayersSheet()
 {
-    if (m_layersSheet) {
-        m_layersSheet->aboutToShow();
+    if (!m_layersSheet) {
+        m_layersSheet = new KisMobileLayersSheet();
+        KisViewManager *viewManager = m_window->viewManager();
+        m_layersSheet->setViewManager(viewManager);
+        m_layersSheet->setCanvas(viewManager->canvasBase());
     }
+    m_layersSheet->aboutToShow();
     openSheet(m_layersSheet, i18n("Layers"));
 }
 
 void KisMobileUiManager::slotOpenMoreSheet()
 {
+    if (!m_moreSheet) {
+        m_moreSheet = new KisMobileMoreSheet(m_window->viewManager());
+        connect(m_moreSheet, &KisMobileMoreSheet::finished,
+                m_chromeHost, &KisMobileChromeHost::hideSheet);
+        connect(m_moreSheet, &KisMobileMoreSheet::hideUiRequested, m_chromeHost, [this]() {
+            m_chromeHost->hideSheet();
+            m_chromeHost->setBarsVisible(false);
+        });
+    }
     openSheet(m_moreSheet, i18n("Menu"));
 }
 
@@ -456,7 +449,11 @@ void KisMobileUiManager::wireChrome()
         topBar->canvasOnlyButton()->setDefaultAction(canvasOnly);
     }
     if (QAction *eraser = findAction("eraser_preset_action")) {
-        bottomBar->eraserButton()->setDefaultAction(eraser);
+        QToolButton *button = bottomBar->eraserButton();
+        button->setDefaultAction(eraser);
+        const auto shortLabel = [button]() { button->setText(i18n("Eraser")); };
+        connect(eraser, &QAction::changed, button, shortLabel);
+        shortLabel();
     }
 
     connect(topBar->menuButton(), &QAbstractButton::clicked,

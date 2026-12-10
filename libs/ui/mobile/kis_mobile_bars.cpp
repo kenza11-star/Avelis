@@ -16,6 +16,7 @@
 #include <QLinearGradient>
 #include <QPaintEvent>
 #include <QPainter>
+#include <QResizeEvent>
 #include <QSizePolicy>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -70,6 +71,7 @@ KisMobileTopBar::KisMobileTopBar(QWidget *parent)
 
     m_titleLabel = new QLabel(this);
     m_titleLabel->setAlignment(Qt::AlignVCenter | Qt::AlignLeft);
+    m_titleLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     QFont titleFont = m_titleLabel->font();
     titleFont.setBold(true);
     titleFont.setPixelSize(13);
@@ -106,9 +108,18 @@ KisMobileTopBar::KisMobileTopBar(QWidget *parent)
 
 void KisMobileTopBar::setDocumentTitle(const QString &title)
 {
+    m_documentTitle = title;
     const int availableWidth = m_titleLabel->width();
     QFontMetrics metrics(m_titleLabel->font());
-    m_titleLabel->setText(metrics.elidedText(title, Qt::ElideMiddle, qMax(40, availableWidth)));
+    m_titleLabel->setText(metrics.elidedText(title, Qt::ElideMiddle, availableWidth));
+    m_titleLabel->setToolTip(title);
+}
+
+void KisMobileTopBar::resizeEvent(QResizeEvent *event)
+{
+    QWidget::resizeEvent(event);
+    layout()->activate();
+    setDocumentTitle(m_documentTitle);
 }
 
 QToolButton *KisMobileTopBar::menuButton() const      { return m_menuButton; }
@@ -131,7 +142,7 @@ KisMobileBottomBar::KisMobileBottomBar(QWidget *parent)
     setAttribute(Qt::WA_AcceptTouchEvents, true);
 
     QVBoxLayout *layout = new QVBoxLayout(this);
-    layout->setContentsMargins(10, 6, 10, 6);
+    layout->setContentsMargins(8, 6, 8, 6);
     layout->setSpacing(4);
 
     // Expandable quick-settings strip: brush size / opacity / flow
@@ -156,7 +167,7 @@ KisMobileBottomBar::KisMobileBottomBar(QWidget *parent)
     QWidget *buttonsRow = new QWidget(this);
     QHBoxLayout *rowLayout = new QHBoxLayout(buttonsRow);
     rowLayout->setContentsMargins(0, 0, 0, 0);
-    rowLayout->setSpacing(6);
+    rowLayout->setSpacing(4);
 
     m_toolGridButton = KisMobileStyle::createCaptionButton(buttonsRow, i18n("Tools"), i18n("Tools"));
     m_toolGridButton->setIcon(KisIconUtils::loadIcon("view-grid"));
@@ -189,6 +200,12 @@ KisMobileBottomBar::KisMobileBottomBar(QWidget *parent)
     rowLayout->addWidget(m_slidersButton);
     rowLayout->addWidget(m_layersButton);
 
+    for (QToolButton *button : {m_toolGridButton, m_brushButton, m_eraserButton,
+                                m_slidersButton, m_layersButton}) {
+        button->setAccessibleName(button->text());
+    }
+    m_colorSwatch->setAccessibleName(i18n("Color"));
+
     layout->addWidget(m_sliderStrip);
     layout->addWidget(buttonsRow);
 
@@ -204,7 +221,7 @@ void KisMobileBottomBar::setSliderStripVisible(bool visible)
 
 bool KisMobileBottomBar::sliderStripVisible() const
 {
-    return m_sliderStrip->isVisible();
+    return !m_sliderStrip->isHidden();
 }
 
 QToolButton *KisMobileBottomBar::toolGridButton() const   { return m_toolGridButton; }
@@ -221,10 +238,22 @@ KisMobileSliderRow *KisMobileBottomBar::brushFlowSlider() const     { return m_f
 QSize KisMobileBottomBar::sizeHint() const
 {
     int height = KisMobileStyle::barHeight + 28;
-    if (m_sliderStrip->isVisible()) {
+    if (sliderStripVisible()) {
         height += m_sliderStrip->sizeHint().height();
     }
     return QSize(QWidget::sizeHint().width(), height);
+}
+
+void KisMobileBottomBar::resizeEvent(QResizeEvent *event)
+{
+    QWidget::resizeEvent(event);
+    const int edge = event->size().width() < 360 ? KisMobileStyle::smallButtonSize : KisMobileStyle::buttonSize;
+    for (QToolButton *button : {m_toolGridButton, m_brushButton, m_eraserButton,
+                                m_slidersButton, m_layersButton}) {
+        const bool fits = QFontMetrics(button->font()).horizontalAdvance(button->text()) <= edge - 10;
+        button->setFixedSize(edge, edge + 16);
+        button->setToolButtonStyle(fits ? Qt::ToolButtonTextUnderIcon : Qt::ToolButtonIconOnly);
+    }
 }
 
 void KisMobileBottomBar::paintEvent(QPaintEvent *event)
