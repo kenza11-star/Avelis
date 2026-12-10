@@ -28,6 +28,9 @@ jobs:
           image='system-images;android-35;default;x86_64'
           sdk_tools="$ANDROID_HOME/cmdline-tools/latest/bin"
           "$sdk_tools/sdkmanager" --install emulator platform-tools "$image" 'build-tools;36.0.0'
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          printf '%s\n' "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          adb version
           "$ANDROID_HOME/emulator/emulator" -accel-check
           "$sdk_tools/avdmanager" create avd -n avelis_api35 -k "$image" -d pixel_2 <<< no
           mkdir -p "${RUNNER_TEMP}/avelis-runtime"
