@@ -213,7 +213,10 @@ Java_org_krita_android_JNIWrappers_openFileFromIntent(JNIEnv* /*env*/,
 extern "C" MAIN_EXPORT int MAIN_FN(int argc, char **argv)
 {
 #ifdef Q_OS_ANDROID
-    KisAndroidUtils::performInitialSetup();
+    if (!KisAndroidUtils::performInitialSetup()) {
+        qCritical("Could not install Avelis assets");
+        return 1;
+    }
     KisAndroidUtils::logStartupMilestone("Native setup returned");
 #endif
 

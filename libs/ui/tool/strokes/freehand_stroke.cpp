@@ -5,6 +5,7 @@
  */
 
 #include "freehand_stroke.h"
+#include <KisAndroidTraceScope.h>
 
 #include <QElapsedTimer>
 #include <QThread>
@@ -142,6 +143,7 @@ void FreehandStrokeStrategy::finishStrokeCallback()
 
 void FreehandStrokeStrategy::doStrokeCallback(KisStrokeJobData *data)
 {
+    const KisAndroidTraceScope trace("Avelis: process freehand stroke job");
     if (KisAsynchronousStrokeUpdateHelper::UpdateData *d =
             dynamic_cast<KisAsynchronousStrokeUpdateHelper::UpdateData*>(data)) {
 

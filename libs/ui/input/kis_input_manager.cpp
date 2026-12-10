@@ -43,6 +43,7 @@
 
 #include <input/kis_tablet_debugger.h>
 #include <kis_signal_compressor.h>
+#include <KisAndroidTraceScope.h>
 
 #include "kis_extended_modifiers_mapper.h"
 #include "kis_input_manager_p.h"
@@ -659,6 +660,7 @@ bool KisInputManager::eventFilterImpl(QEvent * event)
 
     case QEvent::TouchBegin:
     {
+        const KisAndroidTraceScope trace("Avelis: Qt touch begin");
         // The popup was dismissed in previous TouchBegin->TouchEnd sequence. We now have a new TouchBegin.
         d->popupWasActive = false;
         QTouchEvent *touchEvent = static_cast<QTouchEvent *>(event);
@@ -675,6 +677,7 @@ bool KisInputManager::eventFilterImpl(QEvent * event)
 
     case QEvent::TouchUpdate:
     {
+        const KisAndroidTraceScope trace("Avelis: Qt touch update");
         if (d->popupWasActive) {
             event->setAccepted(true);
             return true;
@@ -727,6 +730,7 @@ bool KisInputManager::eventFilterImpl(QEvent * event)
 
     case QEvent::TouchEnd:
     {
+        const KisAndroidTraceScope trace("Avelis: Qt touch end");
         if (d->popupWasActive) {
             event->setAccepted(true);
             return true;

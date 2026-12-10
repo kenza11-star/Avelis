@@ -5,6 +5,7 @@
  */
 
 #include "kis_tool_freehand_helper.h"
+#include <KisAndroidTraceScope.h>
 
 #include <QTimer>
 #include <QElapsedTimer>
@@ -490,6 +491,7 @@ qreal KisToolFreehandHelper::Private::effectiveSmoothnessDistance(qreal speed) c
 
 void KisToolFreehandHelper::paintEvent(KoPointerEvent *event)
 {
+    const KisAndroidTraceScope trace("Avelis: map and enqueue brush input");
     KisPaintInformation info =
             m_d->infoBuilder->continueStroke(event,
                                              elapsedStrokeTime());

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="avelis_starting">Starting Avelis…</string>
 	<string name="remote_action_click">Press</string>
 	<string name="remote_action_doubleclick">Double Press</string>
 	<string name="remote_action_swipeup">Swipe Up</string>

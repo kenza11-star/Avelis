@@ -43,7 +43,7 @@ void logFirstCanvasFrame(const char *milestone)
     }
 }
 
-void performInitialSetup()
+bool performInitialSetup()
 {
     KisAndroidLogHandler::handler_init();
     logStartupMilestone("Native main entered");
@@ -52,10 +52,10 @@ void performInitialSetup()
                                                              "activity",
                                                              "()Landroid/app/Activity;");
     if (activity.isValid()) {
-        activity.callMethod<void>("copyAssets", "()V");
-    } else {
-        qWarning("performInitialSetup: activity not valid");
+        return activity.callMethod<jboolean>("copyAssets", "()Z");
     }
+    qWarning("performInitialSetup: activity not valid");
+    return false;
 }
 
 bool looksLikeXiaomiDevice()

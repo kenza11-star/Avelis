@@ -10,6 +10,7 @@
 #include <QWindow>
 
 #include "opengl/kis_opengl_canvas2.h"
+#include <KisAndroidTraceScope.h>
 #include "opengl/KisOpenGLCanvasRenderer.h"
 #include "opengl/KisOpenGLSync.h"
 #include "opengl/kis_opengl_canvas_debugger.h"
@@ -235,6 +236,7 @@ void KisOpenGLCanvas2::resizeGL(int width, int height)
 
 void KisOpenGLCanvas2::paintGL()
 {
+    const KisAndroidTraceScope trace("Avelis: submit OpenGL canvas frame");
 #if KRITA_QT_HAS_UPDATE_COMPRESSION_PATCH
     if (d->shouldSkipRenderingPass) {
         return;

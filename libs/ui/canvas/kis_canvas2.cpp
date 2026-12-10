@@ -8,6 +8,7 @@
  */
 
 #include "kis_canvas2.h"
+#include <KisAndroidTraceScope.h>
 
 #include <functional>
 #include <numeric>
@@ -1062,6 +1063,7 @@ void KisCanvas2::startUpdateCanvasProjection(const QRect & rc)
 
 void KisCanvas2::updateCanvasProjection()
 {
+    const KisAndroidTraceScope trace("Avelis: update canvas projection");
     auto tryIssueCanvasUpdates = [this](const QRect &vRect) {
         if (!m_d->isBatchUpdateActive) {
             // TODO: Implement info->dirtyViewportRect() for KisOpenGLCanvas2 to avoid updating whole canvas

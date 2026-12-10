@@ -6,6 +6,7 @@
  */
 
 #include "kis_qpainter_canvas.h"
+#include <KisAndroidTraceScope.h>
 
 
 #include <QPaintEvent>
@@ -93,6 +94,7 @@ void KisQPainterCanvas::setPrescaledProjection(KisPrescaledProjectionSP prescale
 
 void KisQPainterCanvas::paintEvent(QPaintEvent * ev)
 {
+    const KisAndroidTraceScope trace("Avelis: paint raster canvas frame");
     KisImageWSP image = canvas()->image();
     if (image == 0) return;
 

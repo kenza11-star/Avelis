@@ -20,6 +20,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.os.Trace;
 import android.util.Log;
 import android.view.InputDevice;
 import android.view.KeyEvent;
@@ -45,8 +46,7 @@ public class MainActivity extends QtActivity {
 
     // Qt draws nothing until the main window exists, so without this the user
     // only sees a black screen while plugins and resources are loading.
-    private static final long STARTUP_POLL_MS = 500;
-    private static final long STARTUP_SLOW_MS = 60000;
+    private static final long STARTUP_POLL_MS = 100;
     private final Handler startupHandler = new Handler(Looper.getMainLooper());
     private AlertDialog startupDialog = null;
     private long startupBegin = 0;
@@ -57,20 +57,11 @@ public class MainActivity extends QtActivity {
             if (startupDialog == null) {
                 return;
             }
-            boolean loaded = false;
-            try {
-                loaded = JNIWrappers.hasMainWindowLoaded();
-            } catch (UnsatisfiedLinkError e) {
-                // native libraries are not loaded yet
-            }
-            if (loaded) {
-                // give the main window a moment to draw its first frame
-                startupHandler.postDelayed(() -> dismissStartupDialog(), 1500);
+            if (isMainWindowLoaded()) {
+                dismissStartupDialog();
+                Log.i(STARTUP_TAG, "Startup dialog dismissed ("
+                        + (SystemClock.elapsedRealtime() - startupBegin) + " ms)");
                 return;
-            }
-            if (SystemClock.elapsedRealtime() - startupBegin >= STARTUP_SLOW_MS) {
-                startupDialog.setMessage("Masih memuat. Jika ada pesan yang tertutup, "
-                        + "tekan tombol Kembali untuk menyembunyikan layar ini.");
             }
             startupHandler.postDelayed(this, STARTUP_POLL_MS);
         }
@@ -110,9 +101,6 @@ public class MainActivity extends QtActivity {
         // lifecycle of our app, but we intend to run this method only once (and in "Foreground").
         if (!serviceStarted) {
             serviceStarted  = true;
-            // Full-screening the application here instead of after the main window is shown avoids
-            // some ugly flicker as the Qt UI resizes itself.
-            trySetFullScreen(true);
             showStartupDialog();
             // Keep the service started so in an unfortunate case where we're not allowed to start a
             // foreground service, we can try to continue without it.
@@ -122,14 +110,17 @@ public class MainActivity extends QtActivity {
     }
 
     private void showStartupDialog() {
+        if (isMainWindowLoaded()) {
+            return;
+        }
         try {
             startupDialog = new AlertDialog.Builder(this, AlertDialog.THEME_DEVICE_DEFAULT_DARK)
                     .setTitle("Avelis")
-                    .setMessage("Memuat... Pembukaan pertama bisa memakan waktu beberapa menit.")
+                    .setMessage(org.krita.R.string.avelis_starting)
                     .setView(new android.widget.ProgressBar(this))
                     .create();
             startupDialog.setCanceledOnTouchOutside(false);
-            startupDialog.setOnCancelListener(dialog -> startupDialog = null);
+            startupDialog.setOnCancelListener(dialog -> dismissStartupDialog());
             startupDialog.show();
             startupBegin = SystemClock.elapsedRealtime();
             startupHandler.postDelayed(startupPoll, STARTUP_POLL_MS);
@@ -139,8 +130,16 @@ public class MainActivity extends QtActivity {
         }
     }
 
+    private boolean isMainWindowLoaded() {
+        try {
+            return JNIWrappers.hasMainWindowLoaded();
+        } catch (UnsatisfiedLinkError e) {
+            return false;
+        }
+    }
+
     private void dismissStartupDialog() {
-        startupHandler.removeCallbacksAndMessages(null);
+        startupHandler.removeCallbacks(startupPoll);
         if (startupDialog != null) {
             try {
                 startupDialog.dismiss();
@@ -230,7 +229,7 @@ public class MainActivity extends QtActivity {
     @Override
     public boolean onKeyUp(final int keyCode, final KeyEvent event) {
         if (keyCode == KeyEvent.KEYCODE_BACK) {
-            if (!JNIWrappers.hasMainWindowLoaded()) {
+            if (!isMainWindowLoaded()) {
                 // back button was pressed during splash screen, letting this
                 // propagate leaves native side in an undefined state. So, it's
                 // best we finish the activity here.
@@ -256,13 +255,20 @@ public class MainActivity extends QtActivity {
     public void onUserInteraction() {
     }
 
-    public void copyAssets() {
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        Trace.beginSection("Avelis: Android touch dispatch");
+        try {
+            return super.dispatchTouchEvent(event);
+        } finally {
+            Trace.endSection();
+        }
+    }
+
+    public boolean copyAssets() {
         // Native main calls this after Qt has loaded the application's libraries.
         SDLAudioManager.nativeSetupJNI();
-        long assetBegin = SystemClock.elapsedRealtime();
-        new ConfigsManager(this).handleAssets();
-        Log.i(STARTUP_TAG, "Asset setup returned ("
-                + (SystemClock.elapsedRealtime() - assetBegin) + " ms)");
+        return ConfigsManager.installAssets(this);
     }
 
     public boolean isInFullScreen() {

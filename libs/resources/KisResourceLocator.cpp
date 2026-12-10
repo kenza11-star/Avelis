@@ -17,6 +17,8 @@
 #include <QSqlQuery>
 #include <QSqlError>
 #include <QBuffer>
+#include <QSaveFile>
+#include <KisAndroidTraceScope.h>
 
 #include <kconfig.h>
 #include <kconfiggroup.h>
@@ -93,6 +95,7 @@ KisResourceLocator::~KisResourceLocator()
 
 KisResourceLocator::LocatorError KisResourceLocator::initialize(const QString &installationResourcesLocation)
 {
+    d->errorMessages.clear();
     InitializationStatus initializationStatus = InitializationStatus::Unknown;
 
     d->resourceLocation = KoResourcePaths::getAppDataLocation();
@@ -132,16 +135,27 @@ KisResourceLocator::LocatorError KisResourceLocator::initialize(const QString &i
         }
     }
 
-    if (initializationStatus != InitializationStatus::Initialized) {
+    const bool installResources = initializationStatus != InitializationStatus::Initialized;
+    if (installResources) {
+        const KisAndroidTraceScope trace("Avelis: copy default resource files");
         KisResourceLocator::LocatorError res = firstTimeInstallation(initializationStatus, installationResourcesLocation);
         if (res != LocatorError::Ok) {
             return res;
         }
-        initializationStatus = InitializationStatus::Initialized;
     }
 
     if (!synchronizeDb()) {
         return LocatorError::CannotSynchronizeDb;
+    }
+
+    if (installResources) {
+        QSaveFile marker(d->resourceLocation + QStringLiteral("KRITA_RESOURCE_VERSION"));
+        const QByteArray version = KritaVersionWrapper::versionString().toUtf8();
+        if (!marker.open(QIODevice::WriteOnly) || marker.write(version) != version.size() || !marker.commit()) {
+            d->errorMessages << i18n("Could not record resource installation in %1: %2",
+                                     marker.fileName(), marker.errorString());
+            return LocatorError::CannotInitializeDb;
+        }
     }
 
     return LocatorError::Ok;
@@ -1086,11 +1100,11 @@ KisResourceLocator::LocatorError KisResourceLocator::firstTimeInstallation(Initi
         QDir dir(installationResourcesLocation + '/' + folder + '/');
         if (dir.exists()) {
             Q_FOREACH(const QString &entry, dir.entryList(QDir::Files | QDir::Readable)) {
-                QFile f(dir.canonicalPath() + '/'+ entry);
-                if (!QFileInfo(d->resourceLocation + '/' + folder + '/' + entry).exists()) {
-                    if (!f.copy(d->resourceLocation + '/' + folder + '/' + entry)) {
-                        d->errorMessages << i18n("Could not copy resource %1 to %2", f.fileName(), d->resourceLocation + '/' + folder + '/' + entry);
-                    }
+                QFile f(dir.absoluteFilePath(entry));
+                const QString destination = d->resourceLocation + folder + '/' + entry;
+                if (!QFileInfo(destination).isFile() && !f.copy(destination)) {
+                    d->errorMessages << i18n("Could not copy resource %1 to %2", f.fileName(), destination);
+                    return LocatorError::CannotInitializeDb;
                 }
             }
         }
@@ -1104,19 +1118,12 @@ KisResourceLocator::LocatorError KisResourceLocator::firstTimeInstallation(Initi
         Q_EMIT progressMessage(i18n("Installing the resources from bundle %1.", iter.filePath()));
         QFile f(iter.filePath());
         Q_ASSERT(f.exists());
-        if (!f.copy(d->resourceLocation + '/' + iter.fileName())) {
-            d->errorMessages << i18n("Could not copy resource %1 to %2", f.fileName(), d->resourceLocation);
+        const QString destination = d->resourceLocation + iter.fileName();
+        if (!QFileInfo(destination).isFile() && !f.copy(destination)) {
+            d->errorMessages << i18n("Could not copy resource %1 to %2", f.fileName(), destination);
+            return LocatorError::CannotInitializeDb;
         }
     }
-
-    QFile f(d->resourceLocation + '/' + "KRITA_RESOURCE_VERSION");
-    if (f.open(QFile::WriteOnly)) {
-        f.write(KritaVersionWrapper::versionString().toUtf8());
-        f.close();
-    } else {
-        qWarning() << "Could not open" << f.fileName() << "for writing:" << f.errorString();
-    }
-
     return LocatorError::Ok;
 }
 
@@ -1257,6 +1264,7 @@ QString KisResourceLocator::makeStorageLocationAbsolute(QString storageLocation)
 
 bool KisResourceLocator::synchronizeDb()
 {
+    const KisAndroidTraceScope trace("Avelis: synchronize resource database");
     Q_EMIT progressMessage(i18n("Synchronizing the resources."));
 
     d->errorMessages.clear();

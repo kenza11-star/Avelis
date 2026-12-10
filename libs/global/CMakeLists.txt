@@ -103,6 +103,7 @@ if (GSL_FOUND)
 endif ()
 
 if (ANDROID)
+    target_link_libraries(kritaglobal PUBLIC android)
     if (QT_MAJOR_VERSION STREQUAL "6")
         target_link_libraries(kritaglobal PRIVATE ${unwindstack_LIBRARIES} log)
     else()

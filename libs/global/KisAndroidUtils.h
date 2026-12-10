@@ -13,7 +13,7 @@ namespace KisAndroidUtils
 {
 
 // Installs the Android log handler and copies assets.
-KRITAGLOBAL_EXPORT void performInitialSetup();
+KRITAGLOBAL_EXPORT bool performInitialSetup();
 
 // Logs elapsed time since native startup. Call from the Qt GUI thread.
 KRITAGLOBAL_EXPORT void logStartupMilestone(const char *milestone);
