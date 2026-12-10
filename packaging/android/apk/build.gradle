@@ -78,6 +78,9 @@ tasks.register('copyLibs', Copy) {
     from "$installPrefix/lib"
     into "libs/$abi"
     exclude "mlt-7/**"
+    // The KDE dependency prefix also contains glibc libraries for host gettext tools.
+    exclude 'libasprintf.so', 'libgettextlib*.so', 'libgettextpo.so',
+            'libgettextsrc*.so', 'libtextstyle.so', 'preloadable_libintl.so'
     rename('^krita(.*).so$', 'lib_krita$1.so')
 }
 
