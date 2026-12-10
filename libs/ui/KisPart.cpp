@@ -83,6 +83,7 @@
 #endif
 
 #ifdef Q_OS_ANDROID
+#include <KisAndroidUtils.h>
 #include <atomic>
 
 // Written by the Qt thread and polled by the Android activity.
@@ -274,7 +275,9 @@ KisMainWindow *KisPart::createMainWindow(QUuid id)
     mw->synchronizeDynamicActions();
 
 #ifdef Q_OS_ANDROID
-    s_hasMainWindowLoaded.store(true, std::memory_order_relaxed);
+    if (!s_hasMainWindowLoaded.exchange(true, std::memory_order_relaxed)) {
+        KisAndroidUtils::logStartupMilestone("Main window created");
+    }
 #endif
     return mw;
 }

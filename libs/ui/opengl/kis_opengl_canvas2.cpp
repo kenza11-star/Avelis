@@ -29,6 +29,10 @@
 
 #include "config-qt-patches-present.h"
 
+#ifdef Q_OS_ANDROID
+#include <KisAndroidUtils.h>
+#endif
+
 static bool OPENGL_SUCCESS = false;
 
 class KisOpenGLCanvas2::CanvasBridge
@@ -277,6 +281,9 @@ void KisOpenGLCanvas2::paintGL()
         cfg.writeEntry("canvasState", "OPENGL_SUCCESS");
         OPENGL_SUCCESS = true;
     }
+#ifdef Q_OS_ANDROID
+    KisAndroidUtils::logFirstCanvasFrame("First canvas frame submitted (OpenGL)");
+#endif
 }
 
 void KisOpenGLCanvas2::paintEvent(QPaintEvent *e)

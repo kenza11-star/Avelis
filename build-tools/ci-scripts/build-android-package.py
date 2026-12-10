@@ -5,7 +5,7 @@ import sys
 import subprocess
 import argparse
 import shutil
-import glob
+from pathlib import Path
 
 # Capture our command line parameters
 parser = argparse.ArgumentParser(description='A script for building Krita Android package on CI')
@@ -101,13 +101,28 @@ if arguments.package_type != 'debug':
 
 
 
+packages = sorted(Path(repackagePath, 'build', 'outputs', 'apk').glob('**/*.apk'))
+if not packages:
+    sys.exit('## ERROR: No APKs were produced')
+
+sdk_root = (os.environ.get('KDECI_ANDROID_SDK_ROOT') or os.environ.get('ANDROID_HOME')
+            or os.environ.get('ANDROID_SDK_ROOT'))
+if not sdk_root:
+    sys.exit('## ERROR: Set the Android SDK path to verify the APK manifest')
+
+verifier = Path(__file__).resolve().parents[1] / 'verify-android-apk-permissions.sh'
+aapt2 = Path(sdk_root, 'build-tools', '36.0.0', 'aapt2')
+for package in packages:
+    print(f'## Verifying permissions in APK: {package}', flush=True)
+    subprocess.run(['bash', verifier, aapt2, package], check=True)
+
 if os.path.isdir(packagingFolder):
     print("## WARNING: packaging folder already exists, removing {}".format(packagingFolder))
     shutil.rmtree(packagingFolder)
 
 os.makedirs(packagingFolder)
 
-for package in glob.glob(os.path.join(repackagePath, 'build', 'outputs', 'apk', '**', '*.apk'), recursive=True):
+for package in packages:
     print( "## Found a package file: {}".format(package))
     shutil.move(package, packagingFolder)
 

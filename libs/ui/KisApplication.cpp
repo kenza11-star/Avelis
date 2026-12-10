@@ -21,6 +21,7 @@
 
 #ifdef Q_OS_ANDROID
 #include "KisAndroidDonations.h"
+#include <KisAndroidUtils.h>
 #endif
 
 #include <QStandardPaths>
@@ -453,6 +454,9 @@ bool KisApplication::registerResources()
         QMessageBox::critical(qApp->activeWindow(), i18nc("@title:window", "Krita: Fatal error"), i18n("%1\n\nKrita will quit now.", KisResourceCacheDb::lastError()));
         return false;
     }
+#ifdef Q_OS_ANDROID
+    KisAndroidUtils::logStartupMilestone("Resource database initialized");
+#endif
 
     connect(KisResourceLocator::instance(), SIGNAL(progressMessage(const QString&)), this, SLOT(setSplashScreenLoadingText(const QString&)));
     KisResourceLocator::LocatorError r = KisResourceLocator::instance()->initialize(KoResourcePaths::getApplicationRoot() + "/share/krita");
@@ -518,6 +522,9 @@ bool KisApplication::start(const KisApplicationArguments &args)
     setSplashScreenLoadingText(i18n("Initializing Globals..."));
     processEvents();
     initializeGlobals(args);
+#ifdef Q_OS_ANDROID
+    KisAndroidUtils::logStartupMilestone("Application globals initialized");
+#endif
 
 #if defined(Q_OS_ANDROID) && KRITA_QT_HAS_ANDROID_QPLATFORMSCREEN_DENSITY_ADJUSTMENT
     d->androidScaling = new KisAndroidScaling(cfg, this);
@@ -561,6 +568,9 @@ bool KisApplication::start(const KisApplicationArguments &args)
     processEvents();
     // Load the plugins
     loadPlugins();
+#ifdef Q_OS_ANDROID
+    KisAndroidUtils::logStartupMilestone("Startup plugins and action registry initialized");
+#endif
 
     // Load all resources
     setSplashScreenLoadingText(i18n("Loading resources..."));
@@ -568,6 +578,9 @@ bool KisApplication::start(const KisApplicationArguments &args)
     if (!registerResources()) {
         return false;
     }
+#ifdef Q_OS_ANDROID
+    KisAndroidUtils::logStartupMilestone("Resource registration returned successfully");
+#endif
 
     KisPart *kisPart = KisPart::instance();
     if (needsMainWindow) {

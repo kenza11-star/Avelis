@@ -5,8 +5,10 @@
 #include "KisAndroidLogHandler.h"
 #include <kis_debug.h>
 
+#include <QElapsedTimer>
 #include <QFile>
 #include <QTemporaryFile>
+#include <android/log.h>
 
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
 #include <QJniEnvironment>
@@ -21,9 +23,30 @@ using QJniObject = QAndroidJniObject;
 namespace KisAndroidUtils
 {
 
+void logStartupMilestone(const char *milestone)
+{
+    static const QElapsedTimer startupTimer = [] {
+        QElapsedTimer timer;
+        timer.start();
+        return timer;
+    }();
+    __android_log_print(ANDROID_LOG_INFO, "AVELIS_STARTUP", "%s (native elapsed %lld ms)",
+                        milestone, static_cast<long long>(startupTimer.elapsed()));
+}
+
+void logFirstCanvasFrame(const char *milestone)
+{
+    static bool logged = false;
+    if (!logged) {
+        logged = true;
+        logStartupMilestone(milestone);
+    }
+}
+
 void performInitialSetup()
 {
     KisAndroidLogHandler::handler_init();
+    logStartupMilestone("Native main entered");
 
     QJniObject activity = QJniObject::callStaticObjectMethod("org/qtproject/qt5/android/QtNative",
                                                              "activity",

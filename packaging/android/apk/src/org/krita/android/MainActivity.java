@@ -38,6 +38,7 @@ import org.qtproject.qt5.android.bindings.QtActivity;
 public class MainActivity extends QtActivity {
 
     private static final String TAG = "krita.MainActivity";
+    private static final String STARTUP_TAG = "AVELIS_STARTUP";
     private boolean haveLibsLoaded = false;
     private boolean serviceStarted = false;
     private boolean inFullScreen = false;
@@ -78,6 +79,7 @@ public class MainActivity extends QtActivity {
     @Override
     @SuppressLint("MissingSuperCall")
     public void onCreate(Bundle savedInstanceState) {
+        long activityBegin = SystemClock.elapsedRealtime();
         super.QT_ANDROID_DEFAULT_THEME = "DefaultTheme";
 
         // we have to do this before loading main()
@@ -92,6 +94,9 @@ public class MainActivity extends QtActivity {
         SDLAudioManager.setContext(this);
 
         super.onCreate(savedInstanceState);
+        Log.i(STARTUP_TAG, "QtActivity.onCreate returned ("
+                + (SystemClock.elapsedRealtime() - activityBegin) + " ms, recreated="
+                + (savedInstanceState != null) + ")");
         Log.i(TAG, "TouchSlop: " + ViewConfiguration.get(this).getScaledTouchSlop());
         Log.i(TAG, "LibsLoaded");
         haveLibsLoaded = true;
@@ -254,7 +259,10 @@ public class MainActivity extends QtActivity {
     public void copyAssets() {
         // Native main calls this after Qt has loaded the application's libraries.
         SDLAudioManager.nativeSetupJNI();
+        long assetBegin = SystemClock.elapsedRealtime();
         new ConfigsManager(this).handleAssets();
+        Log.i(STARTUP_TAG, "Asset setup returned ("
+                + (SystemClock.elapsedRealtime() - assetBegin) + " ms)");
     }
 
     public boolean isInFullScreen() {

@@ -57,6 +57,7 @@
 
 #ifdef Q_OS_ANDROID
 #include <QtAndroid>
+#include <QTimer>
 #include <KisAndroidCrashHandler.h>
 #include <KisAndroidUtils.h>
 #endif
@@ -213,6 +214,7 @@ extern "C" MAIN_EXPORT int MAIN_FN(int argc, char **argv)
 {
 #ifdef Q_OS_ANDROID
     KisAndroidUtils::performInitialSetup();
+    KisAndroidUtils::logStartupMilestone("Native setup returned");
 #endif
 
 #ifdef Q_OS_WIN
@@ -650,6 +652,9 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
 
     // first create the application so we can create a pixmap
     KisApplication app(key, argc, argv);
+#ifdef Q_OS_ANDROID
+    KisAndroidUtils::logStartupMilestone("Qt application constructed");
+#endif
 
 #if defined Q_OS_WIN && QT_VERSION > QT_VERSION_CHECK(6, 0, 0)
     const bool forceWinTab = !KisConfig::useWin8PointerInputNoApp(&kritarc);
@@ -661,9 +666,15 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
 
 
     installTranslators(app);
+#ifdef Q_OS_ANDROID
+    KisAndroidUtils::logStartupMilestone("Translators installed");
+#endif
 
     KisUsageLogger::writeHeader();
     KisOpenGL::initialize();
+#ifdef Q_OS_ANDROID
+    KisAndroidUtils::logStartupMilestone("Graphics initialization returned");
+#endif
 
 #ifdef HAVE_SET_HAS_BORDER_IN_FULL_SCREEN_DEFAULT
     if (QCoreApplication::testAttribute(Qt::AA_UseDesktopOpenGL)) {
@@ -866,6 +877,12 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
         return 1;
     }
 
+#ifdef Q_OS_ANDROID
+    KisAndroidUtils::logStartupMilestone("Krita startup returned successfully");
+    QTimer::singleShot(0, &app, [] {
+        KisAndroidUtils::logStartupMilestone("Qt event loop processing events");
+    });
+#endif
     int state = KisApplication::exec();
 
     {

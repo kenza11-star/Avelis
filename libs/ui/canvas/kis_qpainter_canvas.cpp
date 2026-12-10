@@ -46,6 +46,10 @@
 #include <KisRepaintDebugger.h>
 #include <KisDisplayConfig.h>
 
+#ifdef Q_OS_ANDROID
+#include <KisAndroidUtils.h>
+#endif
+
 class KisQPainterCanvas::Private
 {
 public:
@@ -123,6 +127,9 @@ void KisQPainterCanvas::paintEvent(QPaintEvent * ev)
 
     gc.end();
     m_d->repaintDbg.paint(this, ev);
+#ifdef Q_OS_ANDROID
+    KisAndroidUtils::logFirstCanvasFrame("First canvas frame painted (QPainter)");
+#endif
 }
 
 void KisQPainterCanvas::drawImage(QPainter & gc, const QRect &updateWidgetRect) const
