@@ -25,10 +25,10 @@ jobs:
         run: |
           test -c /dev/kvm
           sudo chown "$(id -u):$(id -g)" /dev/kvm
-          "$ANDROID_HOME/emulator/emulator" -accel-check
           image='system-images;android-35;default;x86_64'
           sdk_tools="$ANDROID_HOME/cmdline-tools/latest/bin"
-          "$sdk_tools/sdkmanager" --install "$image" 'build-tools;36.0.0'
+          "$sdk_tools/sdkmanager" --install emulator platform-tools "$image" 'build-tools;36.0.0'
+          "$ANDROID_HOME/emulator/emulator" -accel-check
           "$sdk_tools/avdmanager" create avd -n avelis_api35 -k "$image" -d pixel_2 <<< no
           mkdir -p "${RUNNER_TEMP}/avelis-runtime"
           "$ANDROID_HOME/emulator/emulator" -avd avelis_api35 -accel on -gpu swiftshader_indirect \
@@ -57,7 +57,7 @@ jobs:
           gh run download "$BASELINE_RUN" --repo "$GITHUB_REPOSITORY" -n Avelis-x86_64-debug -D "$RUNNER_TEMP/baseline"
           adb install "$RUNNER_TEMP"/baseline/*.apk
           adb logcat -c
-          adb shell am start -W -n "$ACTIVITY" | tee "$out/baseline-activity.txt"
+          adb shell am start -W -n "$ACTIVITY" | tee "$out/baseline-activity.txt" || true
           deadline=$((SECONDS + 100))
           while (( SECONDS < deadline )); do
             adb logcat -d -b crash -v brief > "$out/baseline-crash.txt"
