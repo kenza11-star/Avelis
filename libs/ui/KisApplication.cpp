@@ -1183,15 +1183,16 @@ void KisApplication::checkAutosaveFiles()
         d->autosaveDialog = new KisAutoSaveRecoveryDialog(autosaveFiles, activeWindow());
         QDialog::DialogCode result = (QDialog::DialogCode) d->autosaveDialog->exec();
 
-        if (result == QDialog::Accepted) {
-            QStringList filesToRecover = d->autosaveDialog->recoverableFiles();
+        if (result == QDialog::Accepted && d->autosaveDialog->discardAllConfirmed()) {
             Q_FOREACH (const QString &autosaveFile, autosaveFiles) {
-                if (!filesToRecover.contains(autosaveFile)) {
-                    KisUsageLogger::log(QString("Removing autosave file %1").arg(dir.absolutePath() + "/" + autosaveFile));
-                    QFile::remove(dir.absolutePath() + "/" + autosaveFile);
+                const QString path = dir.absoluteFilePath(autosaveFile);
+                if (!QFile::remove(path)) {
+                    warnKrita << "Could not discard recovery file" << path;
                 }
             }
-            autosaveFiles = filesToRecover;
+            autosaveFiles.clear();
+        } else if (result == QDialog::Accepted) {
+            autosaveFiles = d->autosaveDialog->recoverableFiles();
         } else {
             autosaveFiles.clear();
         }

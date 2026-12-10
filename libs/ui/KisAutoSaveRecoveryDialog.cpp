@@ -26,6 +26,7 @@
 #include <QStandardPaths>
 #include <QPainter>
 #include <QCheckBox>
+#include <QMessageBox>
 #include <kis_debug.h>
 
 
@@ -176,6 +177,7 @@ KisAutoSaveRecoveryDialog::KisAutoSaveRecoveryDialog(const QStringList &filename
 {
     setCaption(i18nc("@title:window", "Recover Files"));
     setButtons( KoDialog::Ok | KoDialog::Cancel | KoDialog::User1 );
+    setButtonText(KoDialog::Ok, i18n("Recover Selected"));
     setButtonText(KoDialog::User1, i18n("Discard All"));
     setMinimumSize(650, 500);
     QWidget *page = new QWidget(this);
@@ -238,7 +240,9 @@ KisAutoSaveRecoveryDialog::KisAutoSaveRecoveryDialog(const QStringList &filename
     }
 
     layout->addWidget(m_listView);
-    layout->addWidget(new QLabel(i18n("If you select Cancel, all recoverable files will be kept.\nIf you press OK, selected files will be recovered, the unselected files discarded.")));
+    auto *details = new QLabel(i18n("Unselected artwork stays available for recovery."));
+    details->setWordWrap(true);
+    layout->addWidget(details);
     setMainWidget(page);
     
     setAttribute(Qt::WA_DeleteOnClose, false);
@@ -254,10 +258,13 @@ KisAutoSaveRecoveryDialog::~KisAutoSaveRecoveryDialog()
 
 void KisAutoSaveRecoveryDialog::slotDeleteAll()
 {
-    foreach(FileItem* fileItem, m_model->m_fileItems) {
-        fileItem->checked = false;
+    if (QMessageBox::question(this, i18n("Discard Recovery Files"),
+                              i18n("Permanently discard all the recovery files listed here?"),
+                              QMessageBox::Discard | QMessageBox::Cancel,
+                              QMessageBox::Cancel) == QMessageBox::Discard) {
+        m_discardAllConfirmed = true;
+        accept();
     }
-    accept();
 }
 
 QStringList KisAutoSaveRecoveryDialog::recoverableFiles()

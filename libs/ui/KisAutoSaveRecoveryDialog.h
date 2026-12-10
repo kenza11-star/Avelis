@@ -22,6 +22,7 @@ public:
     explicit KisAutoSaveRecoveryDialog(const QStringList &filenames, QWidget *parent = 0);
     ~KisAutoSaveRecoveryDialog() override;
     QStringList recoverableFiles();
+    bool discardAllConfirmed() const { return m_discardAllConfirmed; }
     static QString autoSaveLocation();
 
 public Q_SLOTS:
@@ -32,6 +33,7 @@ public Q_SLOTS:
 private:
 
     QListView *m_listView;
+    bool m_discardAllConfirmed = false;
 
     class FileItemModel;
     FileItemModel *m_model;

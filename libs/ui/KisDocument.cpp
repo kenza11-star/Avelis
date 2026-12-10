@@ -413,6 +413,7 @@ public:
     KisSignalAutoConnectionsStore referenceLayerConnections;
 
     bool isRecovered = false;
+    QString recoveredAutosavePath;
 
     bool batchMode { false };
     bool decorationsSyncingDisabled = false;
@@ -1092,7 +1093,18 @@ void KisDocument::slotCompleteSavingDocument(const KritaUtils::ExportFileJob &jo
 
             d->updateDocumentMetadataOnSaving(job.filePath, job.mimeType);
 
-            removeAutoSaveFiles(existingAutoSaveBaseName, wasRecovered);
+            if (!wasRecovered || warningMessage.isEmpty()) {
+                removeAutoSaveFiles(existingAutoSaveBaseName, wasRecovered);
+            }
+            if (warningMessage.isEmpty() && !d->recoveredAutosavePath.isEmpty()
+                    && d->recoveredAutosavePath != QFileInfo(job.filePath).absoluteFilePath()) {
+                QFile recoveredFile(d->recoveredAutosavePath);
+                if (!recoveredFile.exists() || recoveredFile.remove()) {
+                    d->recoveredAutosavePath.clear();
+                } else {
+                    warnKrita << "Could not remove the saved recovery file" << d->recoveredAutosavePath;
+                }
+            }
         }
 
         Q_EMIT completed();
@@ -2003,6 +2015,10 @@ bool KisDocument::openPath(const QString &_path, OpenFlags flags)
     }
 
     bool ret = openPathInternal(path);
+
+    if (ret) {
+        d->recoveredAutosavePath = flags & RecoveryFile ? QFileInfo(path).absoluteFilePath() : QString();
+    }
 
     if (autosaveOpened || flags & RecoveryFile) {
         setReadWrite(true); // enable save button
