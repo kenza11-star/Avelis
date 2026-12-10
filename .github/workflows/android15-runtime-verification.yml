@@ -1,0 +1,149 @@
+name: Avelis Android 15 runtime verification
+
+on:
+  push:
+    branches: [verification/android15-runtime]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  android15:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 100
+    env:
+      PACKAGE: org.avelis.paint.debug
+      ACTIVITY: org.avelis.paint.debug/org.krita.android.MainActivity
+      BUILD_RUN: '48585724420'
+      BASELINE_RUN: '46250850416'
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Boot Android 15 with KVM
+        shell: bash
+        run: |
+          test -c /dev/kvm
+          sudo chown "$(id -u):$(id -g)" /dev/kvm
+          "$ANDROID_HOME/emulator/emulator" -accel-check
+          image='system-images;android-35;default;x86_64'
+          sdk_tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          "$sdk_tools/sdkmanager" --install "$image" 'build-tools;36.0.0'
+          "$sdk_tools/avdmanager" create avd -n avelis_api35 -k "$image" -d pixel_2 <<< no
+          mkdir -p "${RUNNER_TEMP}/avelis-runtime"
+          "$ANDROID_HOME/emulator/emulator" -avd avelis_api35 -accel on -gpu swiftshader_indirect \
+            -no-window -no-snapshot -no-audio -no-boot-anim -memory 3072 -cores 2 \
+            > "${RUNNER_TEMP}/avelis-runtime/emulator.log" 2>&1 &
+          timeout 180 adb wait-for-device
+          deadline=$((SECONDS + 250))
+          until [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; do
+            if (( SECONDS >= deadline )); then
+              tail -60 "${RUNNER_TEMP}/avelis-runtime/emulator.log"
+              exit 1
+            fi
+            sleep 4
+          done
+          test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 35
+          adb shell svc power stayon true
+          adb shell wm dismiss-keyguard
+          adb shell cmd connectivity airplane-mode enable
+          adb shell svc wifi disable
+          adb shell svc data disable
+          test "$(adb shell settings get global airplane_mode_on | tr -d '\r')" = 1
+      - name: Capture baseline startup
+        shell: bash
+        run: |
+          out="$RUNNER_TEMP/avelis-runtime"
+          gh run download "$BASELINE_RUN" --repo "$GITHUB_REPOSITORY" -n Avelis-x86_64-debug -D "$RUNNER_TEMP/baseline"
+          adb install "$RUNNER_TEMP"/baseline/*.apk
+          adb logcat -c
+          adb shell am start -W -n "$ACTIVITY" | tee "$out/baseline-activity.txt"
+          deadline=$((SECONDS + 100))
+          while (( SECONDS < deadline )); do
+            adb logcat -d -b crash -v brief > "$out/baseline-crash.txt"
+            if grep -Eq 'ACCESS_NETWORK_STATE|SIGABRT|JNI DETECTED ERROR' "$out/baseline-crash.txt"; then
+              break
+            fi
+            sleep 4
+          done
+          if grep -q ACCESS_NETWORK_STATE "$out/baseline-crash.txt"; then
+            echo 'Baseline reproduced ACCESS_NETWORK_STATE failure' | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'Baseline crash signature was not observed in the sampling interval' | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+          adb uninstall "$PACKAGE"
+      - name: Download and audit the APK built from the recovery commit
+        shell: bash
+        run: |
+          deadline=$((SECONDS + 4000))
+          until gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN/artifacts" \
+                 --jq '[.artifacts[] | select(.name == "Avelis-x86_64-debug" and .expired == false)] | length' \
+                 | grep -qx 1; do
+            if (( SECONDS >= deadline )); then
+              echo 'The recovery run did not produce its x86_64 APK' >&2
+              exit 1
+            fi
+            state="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN" --jq .status || true)"
+            if [[ "$state" == completed ]]; then
+              sleep 10
+              gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN/artifacts" --jq '.artifacts[].name'
+              exit 1
+            fi
+            sleep 30
+          done
+          gh run download "$BUILD_RUN" --repo "$GITHUB_REPOSITORY" -n Avelis-x86_64-debug -D "$RUNNER_TEMP/recovery"
+          (cd "$RUNNER_TEMP/recovery" && sha256sum -c ./*.sha256)
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          bash build-tools/verify-android-apk-permissions.sh "$tools/aapt2" "$RUNNER_TEMP"/recovery/*.apk
+          "$tools/apksigner" verify "$RUNNER_TEMP"/recovery/*.apk
+          adb install "$RUNNER_TEMP"/recovery/*.apk
+          adb shell dumpsys package "$PACKAGE" | grep -F 'android.permission.ACCESS_NETWORK_STATE: granted=true'
+      - name: Verify fresh startup and repeated offline cold starts and warm resumes
+        shell: bash
+        run: |
+          adb logcat -c
+          out="$RUNNER_TEMP/avelis-runtime"
+          bash build-tools/verify-android15-startup.sh 10 "$out" | tee "$out/startup-runs.tsv"
+          adb exec-out screencap -p > "$out/welcome.png"
+          adb logcat -d -b crash -v brief > "$out/recovery-crash.txt"
+          if grep -Eq 'ACCESS_NETWORK_STATE|org\.avelis\.paint\.debug|JNI DETECTED ERROR' "$out/recovery-crash.txt"; then
+            cat "$out/recovery-crash.txt"
+            exit 1
+          fi
+          printf '\nOffline cold starts and warm resumes completed.\n\n```\n' >> "$GITHUB_STEP_SUMMARY"
+          cat "$out/startup-runs.tsv" >> "$GITHUB_STEP_SUMMARY"
+          printf '```\n' >> "$GITHUB_STEP_SUMMARY"
+      - name: Create a canvas through the existing new-image entry point
+        shell: bash
+        run: |
+          out="$RUNNER_TEMP/avelis-runtime"
+          adb shell am force-stop "$PACKAGE"
+          adb logcat -c
+          adb shell am start -W -n "$ACTIVITY" --es applicationArguments --new-image=RGBA,U8,640,480
+          deadline=$((SECONDS + 120))
+          until adb logcat -d -v time -s AVELIS_STARTUP:I > "$out/canvas-milestones.txt" \
+                 && grep -q 'First canvas frame' "$out/canvas-milestones.txt"; do
+            if (( SECONDS >= deadline )); then
+              cat "$out/canvas-milestones.txt"
+              adb exec-out screencap -p > "$out/canvas-failed.png"
+              exit 1
+            fi
+            sleep 3
+          done
+          sleep 3
+          adb exec-out screencap -p > "$out/canvas.png"
+          adb shell dumpsys meminfo "$PACKAGE" > "$out/canvas.meminfo.txt"
+          adb shell input keyevent KEYCODE_HOME
+          adb shell am start -W -n "$ACTIVITY"
+          adb shell settings put system accelerometer_rotation 0
+          adb shell settings put system user_rotation 1
+          sleep 3
+          adb exec-out screencap -p > "$out/canvas-landscape.png"
+          adb shell settings put system user_rotation 0
+          adb shell dumpsys activity exit-info "$PACKAGE" | grep -E 'reason=|importance=' > "$out/canvas-exit-info.txt" || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: Avelis-Android15-runtime-evidence
+          path: ${{ runner.temp }}/avelis-runtime/
+          if-no-files-found: warn
