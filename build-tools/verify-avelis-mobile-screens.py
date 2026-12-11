@@ -68,7 +68,22 @@ def click(label, fallback=None):
             return True
     if fallback:
         width, height = struct.unpack_from('<II', clip())
-        adb('shell', 'input', 'tap', round(width * fallback[0]), round(height * fallback[1]))
+        x0, x1, bottom = 0, width, height
+        displays = adb('shell', 'dumpsys', 'window', 'displays').decode(errors='replace')
+        nav = re.search(r'type=navigationBars[^\n]*?frame=\[(\d+),\s*(\d+)\]\[(\d+),\s*(\d+)\][^\n]*visible=true', displays)
+        if nav:
+            left, top, right, end = map(int, nav.groups())
+            if end == height and top > height // 2 and right - left >= width // 2:
+                bottom = top
+            elif right == width and left > width // 2:
+                x1 = left
+            elif left == 0 and right < width // 2:
+                x0 = right
+        elif height > width:
+            bottom -= round(height * .065)
+        scale = int(re.findall(r'Density:\s*(\d+)', adb('shell', 'wm', 'density').decode())[-1]) / 160
+        x = round(x0 + (x1 - x0) * fallback[0])
+        adb('shell', 'input', 'tap', x, round(bottom - 25 * scale))
         time.sleep(.8)
         return True
     return False
@@ -194,9 +209,9 @@ def smoke():
     rotate(0, False)
     start('Qt event loop processing events')
     doc = shot('portrait-gallery')
-    if not get_control(doc, 'Galeri Saya (2)'):
-        raise RuntimeError('The gallery did not expose both saved KRA files')
     failures = []
+    if not get_control(doc, 'Galeri Saya (2)'):
+        failures.append('The Android hierarchy did not expose the gallery count for the two fixtures')
     try:
         required_click('New', (.12, .95))
         shot('portrait-new-canvas')
