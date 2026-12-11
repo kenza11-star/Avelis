@@ -3,7 +3,7 @@
     "NoDisplay": "true",
     "Type": "Service",
     "X-KDE-Export": "application/zip",
-    "X-KDE-Library": "avelislayerszipexport",
+    "X-KDE-Library": "kritalayerszipexport",
     "X-KDE-ServiceTypes": ["Krita/FileFilter"],
     "X-KDE-Weight": 1,
     "X-KDE-Extensions": "zip"
