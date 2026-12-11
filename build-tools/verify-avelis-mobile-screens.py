@@ -192,43 +192,58 @@ def save_and_reopen():
     shot('portrait-save-entered')
     if not click('OK'):
         adb('shell', 'input', 'keyevent', 'KEYCODE_ENTER')
-    path = ''
+    home = adb('shell', 'run-as', PACKAGE, 'pwd').decode().strip()
+    candidates = [f'{home}/files/Artworks/AvelisSmoke.kra',
+                  f'/sdcard/Android/data/{PACKAGE}/files/Artworks/AvelisSmoke.kra']
+    diagnostics = []
     for _ in range(40):
-        try:
-            found = adb('shell', 'run-as', PACKAGE, 'find', 'files', '-iname', 'AvelisSmoke.kra', timeout=10).decode().strip()
-            if not found:
-                time.sleep(.5)
+        for path in candidates:
+            result = subprocess.run(['adb', 'shell', '-T', 'run-as', PACKAGE, 'cat', path],
+                                    capture_output=True, timeout=20)
+            try:
+                with zipfile.ZipFile(io.BytesIO(result.stdout)) as project:
+                    corrupt = project.testzip()
+                    if corrupt:
+                        raise RuntimeError(f'Saved artwork had a corrupt item: {corrupt}')
+                    xml = project.read('maindoc.xml')
+                    image = next(e for e in ET.fromstring(xml).iter() if e.tag.rsplit('}', 1)[-1] == 'IMAGE')
+                    if (image.get('width'), image.get('height')) != ('2048', '2048'):
+                        raise RuntimeError('Canvas was not saved with the confirmed dimensions')
+            except zipfile.BadZipFile:
+                diagnostics.append(f'{path}: {len(result.stdout)} bytes, {result.stderr.decode(errors="replace").strip()}')
                 continue
-            path = found.splitlines()[0]
-            finished = adb('shell', '-T', 'run-as', PACKAGE, 'cat', path, timeout=10)
-            with zipfile.ZipFile(io.BytesIO(finished)) as project:
-                corrupt = project.testzip()
-                if corrupt:
-                    raise RuntimeError(f'Saved artwork had a corrupt item: {corrupt}')
-                xml = project.read('maindoc.xml')
-                if b'<IMAGE ' not in xml or b'width="2048"' not in xml or b'height="2048"' not in xml:
-                    raise RuntimeError('Canvas was not saved with the confirmed dimensions')
-                (OUT / 'saved-project.xml').write_bytes(xml)
-                break
-        except (subprocess.SubprocessError, zipfile.BadZipFile):
+            (OUT / 'saved-project.xml').write_bytes(xml)
+            break
+        else:
             time.sleep(.5)
+            continue
+        break
     else:
+        (OUT / 'save-diagnostic.txt').write_text('\n'.join(dict.fromkeys(diagnostics)))
+        shot('portrait-save-result')
         raise RuntimeError('Save did not create a readable 2048 × 2048 Krita project')
     required_click('Return to gallery', ('toolbar', 6))
     shot('portrait-gallery-after-save')
     required_click('AvelisSmoke')
     shot('portrait-reopened')
+    if drawing.visible_canvas(clip()) is None:
+        raise RuntimeError('Reopening artwork from the gallery did not return to the canvas')
     return str(Path(path).parent.parent)
 
 
 def recovery(orientation, autosave):
     start('Main window created')
     rotate(1 if orientation == 'landscape' else 0, orientation == 'landscape')
-    time.sleep(2)
-    doc = shot(f'{orientation}-recovery')
-    if not get_control(doc, 'Recover selected') and not visual_control('Recover selected'):
+    for _ in range(8):
+        if get_control(hierarchy(), 'Recover selected') or visual_control('Recover selected'):
+            shot(f'{orientation}-recovery')
+            break
+        time.sleep(1)
+    else:
+        shot(f'{orientation}-recovery')
         raise RuntimeError('The app did not expose the recovery controls')
-    required_click('Cancel')
+    if not click('Cancel'):
+        adb('shell', 'input', 'keyevent', 'KEYCODE_ESCAPE')
     adb('shell', 'run-as', PACKAGE, 'test', '-f', autosave)
 
 
@@ -269,18 +284,20 @@ def smoke():
         shot('landscape-gallery')
         required_click('New', (.12, .95))
         shot('landscape-new-canvas')
-        required_click('Cancel')
+        if not click('Cancel'):
+            adb('shell', 'input', 'keyevent', 'KEYCODE_ESCAPE')
     except RuntimeError as error:
         failures.append(f'Landscape: {error}')
 
     private_folders = adb('shell', 'run-as', PACKAGE, 'find', 'files', '-type', 'd', '-name', 'krita-backup').decode().splitlines()
     (OUT / 'autosave-folders.txt').write_text('\n'.join(private_folders))
-    folder = next(iter(private_folders), f'{data_directory}/krita-backup')
-    autosave = f'{folder}/.krita-8100-1-autosave.kra'
-    seed(autosave, FIXTURE)
+    folder = next(iter(private_folders), 'files/krita-backup')
     for angle, orientation in [(1, 'landscape'), (0, 'portrait')]:
         try:
             rotate(angle, angle == 1)
+            adb('shell', 'am', 'force-stop', PACKAGE)
+            autosave = f'{folder}/.krita-8100-{angle + 1}-autosave.kra'
+            seed(autosave, FIXTURE)
             recovery(orientation, autosave)
         except RuntimeError as error:
             failures.append(f'{orientation} recovery: {error}')
