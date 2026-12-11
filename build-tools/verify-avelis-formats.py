@@ -21,7 +21,7 @@ def adb(*args):
 
 
 def read_file(path):
-    return adb('exec-out', 'run-as', PACKAGE, 'cat', path)
+    return adb('shell', '-T', 'run-as', PACKAGE, 'cat', path)
 
 
 def change_format(source, destination):
@@ -82,6 +82,9 @@ def main():
         subprocess.run(['adb', 'shell', '-T', f"run-as {PACKAGE} sh -c 'cat > files/layer-fixture.kra'"],
                        stdin=fixture, check=True, timeout=25)
 
+    if read_file(source) != Path('libs/ui/tests/data/load_test.kra').read_bytes():
+        raise RuntimeError('The original fixture differs after transfer to Android')
+
     signatures = {
         'kra': b'PK', 'krz': b'PK', 'psd': b'8BPS', 'ora': b'PK',
         'png': b'\x89PNG', 'jpg': b'\xff\xd8', 'webp': b'RIFF',
@@ -109,6 +112,8 @@ def main():
             tests.append((suffix, 'FAILED', str(error)))
         (OUT / 'formats.json').write_text(json.dumps(tests, indent=2))
         print(tests[-1], flush=True)
+        if suffix == 'zip' and tests[-1][1] == 'FAILED':
+            (OUT / 'zip-diagnostic.txt').write_bytes(adb('logcat', '-d', '-t', '1000'))
     if any(status == 'FAILED' for _, status, _ in tests):
         raise SystemExit(1)
 

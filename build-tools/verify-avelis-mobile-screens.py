@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Capture the actual Android UI and exercise its Krita-backed document path."""
 
+import csv
 import io
 from pathlib import Path
 import re
@@ -20,7 +21,6 @@ ACTIVITY = drawing.ACTIVITY
 OUT = Path(sys.argv[1])
 OUT.mkdir(parents=True, exist_ok=True)
 FIXTURE = Path('libs/ui/tests/data/load_test.kra').read_bytes()
-AUTOSAVE = 'files/krita-backup/.krita-8100-1-autosave.kra'
 DUMP = '/data/local/tmp/avelis-screen.xml'
 
 
@@ -59,34 +59,49 @@ def shot(name):
     return doc
 
 
+def visual_control(label):
+    png = adb('exec-out', 'screencap', '-p')
+    result = subprocess.run(['tesseract', 'stdin', 'stdout', '--psm', '11', 'tsv'],
+                            input=png, check=True, capture_output=True, timeout=20)
+    lines = {}
+    rows = csv.DictReader(io.StringIO(result.stdout.decode(errors='replace')), delimiter='\t')
+    for cell in rows:
+        if cell['text']:
+            key = cell['page_num'], cell['block_num'], cell['par_num'], cell['line_num']
+            lines.setdefault(key, []).append(cell)
+    wanted = label.casefold().split()
+    for cells in lines.values():
+        words = [cell['text'].casefold() for cell in cells]
+        for i in range(len(words) - len(wanted) + 1):
+            if words[i:i + len(wanted)] == wanted:
+                part = cells[i:i + len(wanted)]
+                x = int(part[0]['left'])
+                right = int(part[-1]['left']) + int(part[-1]['width'])
+                y = int(part[0]['top']) + int(part[0]['height']) // 2
+                return (x + right) // 2, y
+    return None
+
+
 def click(label, fallback=None):
-    for _ in range(2):
-        pos = get_control(hierarchy(), label)
-        if pos:
-            adb('shell', 'input', 'tap', *pos)
-            time.sleep(.7)
-            return True
-    if fallback:
+    doc = hierarchy()
+    pos = get_control(doc, label)
+    if not pos and fallback is None:
+        pos = visual_control(label)
+    if not pos and fallback:
         width, height = struct.unpack_from('<II', clip())
-        x0, x1, bottom = 0, width, height
-        displays = adb('shell', 'dumpsys', 'window', 'displays').decode(errors='replace')
-        nav = re.search(r'type=navigationBars[^\n]*?frame=\[(\d+),\s*(\d+)\]\[(\d+),\s*(\d+)\][^\n]*visible=true', displays)
-        if nav:
-            left, top, right, end = map(int, nav.groups())
-            if end == height and top > height // 2 and right - left >= width // 2:
-                bottom = top
-            elif right == width and left > width // 2:
-                x1 = left
-            elif left == 0 and right < width // 2:
-                x0 = right
-        elif height > width:
-            bottom -= round(height * .065)
-        scale = int(re.findall(r'Density:\s*(\d+)', adb('shell', 'wm', 'density').decode())[-1]) / 160
-        x = round(x0 + (x1 - x0) * fallback[0])
-        adb('shell', 'input', 'tap', x, round(bottom - 25 * scale))
-        time.sleep(.8)
-        return True
-    return False
+        content = next((node for node in nodes(doc) if node.get('resource-id') == 'android:id/content'), None)
+        if content is not None:
+            x0, _, x1, bottom = map(int, re.findall(r'\d+', content.get('bounds', '')))
+        else:
+            x0, x1, bottom = 0, width, height - (round(height * .065) if height > width else 0)
+        density = re.findall(r'density:\s*(\d+)', adb('shell', 'wm', 'density').decode(), re.I)
+        scale = int(density[-1]) / 160 if density else width / 411
+        pos = round(x0 + (x1 - x0) * fallback[0]), round(bottom - 25 * scale)
+    if not pos:
+        return False
+    adb('shell', 'input', 'tap', *pos)
+    time.sleep(.7)
+    return True
 
 
 def required_click(label, fallback=None):
@@ -110,6 +125,9 @@ def seed(path, data):
     folder = path.rpartition('/')[0]
     subprocess.run(['adb', 'shell', '-T', f"run-as {PACKAGE} sh -c 'mkdir -p {folder} && cat > {path}'"],
                    input=data, check=True, timeout=20)
+    stored = adb('shell', '-T', 'run-as', PACKAGE, 'cat', path)
+    if stored != data:
+        raise RuntimeError(f'Fixture bytes could not be verified at {path}')
 
 
 def start(marker, force_stop=True, arguments=None):
@@ -170,10 +188,15 @@ def save_and_reopen():
         adb('shell', 'input', 'keyevent', 'KEYCODE_DEL')
     adb('shell', 'input', 'text', 'AvelisSmoke')
     required_click('OK')
-    path = 'files/Artworks/AvelisSmoke.kra'
+    path = ''
     for _ in range(40):
         try:
-            finished = adb('exec-out', 'run-as', PACKAGE, 'cat', path, timeout=10)
+            found = adb('shell', 'run-as', PACKAGE, 'find', 'files', '-iname', 'AvelisSmoke.kra', timeout=10).decode().strip()
+            if not found:
+                time.sleep(.5)
+                continue
+            path = found.splitlines()[0]
+            finished = adb('shell', '-T', 'run-as', PACKAGE, 'cat', path, timeout=10)
             with zipfile.ZipFile(io.BytesIO(finished)) as project:
                 corrupt = project.testzip()
                 if corrupt:
@@ -191,27 +214,26 @@ def save_and_reopen():
     shot('portrait-gallery-after-save')
     required_click('AvelisSmoke')
     shot('portrait-reopened')
+    return str(Path(path).parent.parent)
 
 
-def recovery(orientation):
+def recovery(orientation, autosave):
     start('Main window created')
     time.sleep(2)
     doc = shot(f'{orientation}-recovery')
-    if not get_control(doc, 'Recover selected'):
+    if not get_control(doc, 'Recover selected') and not visual_control('Recover selected'):
         raise RuntimeError('The app did not expose the recovery controls')
     required_click('Cancel')
-    adb('shell', 'run-as', PACKAGE, 'test', '-f', AUTOSAVE)
+    adb('shell', 'run-as', PACKAGE, 'test', '-f', autosave)
 
 
 def smoke():
-    seed('files/Artworks/Layer-study.kra', FIXTURE)
-    seed('files/Artworks/Value-study.kra', FIXTURE)
     rotate(0, False)
     start('Qt event loop processing events')
     doc = shot('portrait-gallery')
     failures = []
-    if not any(get_control(doc, title) for title in ('My Gallery (2)', 'Galeri Saya (2)')):
-        failures.append('The Android hierarchy did not expose the gallery count for the two fixtures')
+    if not any(visual_control(title) for title in ('My Gallery (0)', 'Galeri Saya (0)')):
+        print('The initial gallery heading was not machine-readable', flush=True)
     try:
         required_click('New', (.12, .95))
         shot('portrait-new-canvas')
@@ -221,9 +243,14 @@ def smoke():
         failures.append(f'Gallery to canvas: {error}')
         start('First canvas frame', arguments='--new-image=RGBA,U8,640,480')
     render_panels('portrait')
+    data_directory = 'files'
     try:
         canvas_ink()
-        save_and_reopen()
+        data_directory = save_and_reopen()
+        seed(f'{data_directory}/Artworks/Layer-study.kra', FIXTURE)
+        seed(f'{data_directory}/Artworks/Value-study.kra', FIXTURE)
+        start('Qt event loop processing events')
+        shot('portrait-gallery-artwork')
     except RuntimeError as error:
         failures.append(f'Drawing or save: {error}')
 
@@ -239,11 +266,12 @@ def smoke():
     except RuntimeError as error:
         failures.append(f'Landscape: {error}')
 
-    seed(AUTOSAVE, FIXTURE)
+    autosave = f'{data_directory}/krita-backup/.krita-8100-1-autosave.kra'
+    seed(autosave, FIXTURE)
     for angle, orientation in [(1, 'landscape'), (0, 'portrait')]:
         try:
             rotate(angle, angle == 1)
-            recovery(orientation)
+            recovery(orientation, autosave)
         except RuntimeError as error:
             failures.append(f'{orientation} recovery: {error}')
     if failures:

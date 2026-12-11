@@ -79,6 +79,8 @@ jobs:
           "$tools/apksigner" verify "$RUNNER_TEMP"/recovery/*.apk
           adb install "$RUNNER_TEMP"/recovery/*.apk
           adb shell dumpsys package "$PACKAGE" | grep -F 'android.permission.ACCESS_NETWORK_STATE: granted=true'
+      - name: Prepare screenshot text recognition
+        run: command -v tesseract || (sudo apt-get update -qq && sudo apt-get install -y tesseract-ocr)
       - name: Capture portrait and landscape screens on Android 15
         shell: bash
         run: |
