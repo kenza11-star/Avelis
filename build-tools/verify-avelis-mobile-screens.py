@@ -210,7 +210,7 @@ def smoke():
     start('Qt event loop processing events')
     doc = shot('portrait-gallery')
     failures = []
-    if not get_control(doc, 'Galeri Saya (2)'):
+    if not any(get_control(doc, title) for title in ('My Gallery (2)', 'Galeri Saya (2)')):
         failures.append('The Android hierarchy did not expose the gallery count for the two fixtures')
     try:
         required_click('New', (.12, .95))

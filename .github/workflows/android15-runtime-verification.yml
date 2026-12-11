@@ -1,4 +1,4 @@
-name: Avelis mobile visual verification
+name: Avelis mobile visual and format verification
 
 on:
   push:
@@ -15,7 +15,7 @@ jobs:
     env:
       PACKAGE: org.avelis.paint.debug
       ACTIVITY: org.avelis.paint.debug/org.krita.android.MainActivity
-      BUILD_RUN: '48722316376'
+      BUILD_RUN: '48726921776'
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -101,6 +101,11 @@ jobs:
         shell: bash
         run: |
           python3 build-tools/verify-android-drawing.py "$RUNNER_TEMP/avelis-runtime/candidate-drawing"
+      - name: Verify layer archive and document format round trips
+        if: ${{ !cancelled() && steps.apk.outcome == 'success' }}
+        shell: bash
+        run: |
+          python3 build-tools/verify-avelis-formats.py "$RUNNER_TEMP/avelis-runtime/formats"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
