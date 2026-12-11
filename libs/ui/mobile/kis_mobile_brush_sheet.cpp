@@ -163,11 +163,16 @@ KisMobileBrushSheet::KisMobileBrushSheet(KisViewManager *viewManager, QWidget *p
     layout->addWidget(apply);
     const auto updateApply = [this, apply] { apply->setEnabled(m_list->currentIndex().isValid()); };
     connect(m_list->selectionModel(), &QItemSelectionModel::currentChanged, this, updateApply);
-    connect(apply, &QPushButton::clicked, this, [this] {
+    connect(apply, &QPushButton::clicked, this, [this, viewManager] {
         const QModelIndex index = m_list->currentIndex();
         if (!index.isValid()) return;
         KoResourceSP preset = m_presets->resourceForIndex(index);
         if (!preset) return;
+        if (viewManager) {
+            if (QAction *brush = viewManager->actionCollection()->action(QStringLiteral("KritaShape/KisToolBrush"))) {
+                brush->trigger();
+            }
+        }
         if (m_paintOpBox) {
             m_paintOpBox->resourceSelected(preset);
         } else if (m_provider) {
