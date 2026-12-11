@@ -96,7 +96,11 @@ def click(label, fallback=None):
             x0, x1, bottom = 0, width, height - (round(height * .065) if height > width else 0)
         density = re.findall(r'density:\s*(\d+)', adb('shell', 'wm', 'density').decode(), re.I)
         scale = int(density[-1]) / 160 if density else width / 411
-        pos = round(x0 + (x1 - x0) * fallback[0]), round(bottom - 25 * scale)
+        if fallback[0] == 'toolbar':
+            x = (x0 + x1) / 2 + (fallback[1] - 3) * 44 * scale
+        else:
+            x = x0 + (x1 - x0) * fallback[0]
+        pos = round(x), round(bottom - 25 * scale)
     if not pos:
         return False
     adb('shell', 'input', 'tap', *pos)
@@ -148,8 +152,8 @@ def start(marker, force_stop=True, arguments=None):
 
 def render_panels(orientation):
     shot(f'{orientation}-editor')
-    for panel, control, x in [('brush', 'Brushes', .286), ('color', 'Color', .5), ('layers', 'Layers', .607)]:
-        required_click(control, (x, .95))
+    for panel, control, index in [('brush', 'Brushes', 1), ('color', 'Color', 3), ('layers', 'Layers', 4)]:
+        required_click(control, ('toolbar', index))
         time.sleep(1.2)
         shot(f'{orientation}-{panel}')
         if not click('Close panel'):
@@ -181,13 +185,13 @@ def canvas_ink():
 
 
 def save_and_reopen():
-    required_click('Save artwork', (.714, .95))
+    required_click('Save artwork', ('toolbar', 5))
     shot('portrait-save')
-    adb('shell', 'input', 'keyevent', 'KEYCODE_MOVE_END')
-    for _ in range(len('Untitled')):
-        adb('shell', 'input', 'keyevent', 'KEYCODE_DEL')
+    adb('shell', 'input', 'keycombination', 'KEYCODE_CTRL_LEFT', 'KEYCODE_A')
     adb('shell', 'input', 'text', 'AvelisSmoke')
-    required_click('OK')
+    shot('portrait-save-entered')
+    if not click('OK'):
+        adb('shell', 'input', 'keyevent', 'KEYCODE_ENTER')
     path = ''
     for _ in range(40):
         try:
@@ -210,7 +214,7 @@ def save_and_reopen():
             time.sleep(.5)
     else:
         raise RuntimeError('Save did not create a readable 2048 × 2048 Krita project')
-    required_click('Return to gallery', (.821, .95))
+    required_click('Return to gallery', ('toolbar', 6))
     shot('portrait-gallery-after-save')
     required_click('AvelisSmoke')
     shot('portrait-reopened')
@@ -219,6 +223,7 @@ def save_and_reopen():
 
 def recovery(orientation, autosave):
     start('Main window created')
+    rotate(1 if orientation == 'landscape' else 0, orientation == 'landscape')
     time.sleep(2)
     doc = shot(f'{orientation}-recovery')
     if not get_control(doc, 'Recover selected') and not visual_control('Recover selected'):
@@ -257,8 +262,10 @@ def smoke():
     try:
         rotate(1, True)
         start('First canvas frame', arguments='--new-image=RGBA,U8,640,480')
+        rotate(1, True)
         render_panels('landscape')
         start('Qt event loop processing events')
+        rotate(1, True)
         shot('landscape-gallery')
         required_click('New', (.12, .95))
         shot('landscape-new-canvas')
@@ -266,7 +273,10 @@ def smoke():
     except RuntimeError as error:
         failures.append(f'Landscape: {error}')
 
-    autosave = f'{data_directory}/krita-backup/.krita-8100-1-autosave.kra'
+    private_folders = adb('shell', 'run-as', PACKAGE, 'find', 'files', '-type', 'd', '-name', 'krita-backup').decode().splitlines()
+    (OUT / 'autosave-folders.txt').write_text('\n'.join(private_folders))
+    folder = next(iter(private_folders), f'{data_directory}/krita-backup')
+    autosave = f'{folder}/.krita-8100-1-autosave.kra'
     seed(autosave, FIXTURE)
     for angle, orientation in [(1, 'landscape'), (0, 'portrait')]:
         try:

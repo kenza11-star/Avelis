@@ -37,7 +37,7 @@ def change_format(source, destination):
                 return output
             previous = output
         except subprocess.CalledProcessError:
-            previous = b
+            previous = b''
         time.sleep(2)
     logs = adb('logcat', '-d', '-s', 'AVELIS_STARTUP:I')
     (OUT / f'{Path(destination).name}.log').write_bytes(logs)
