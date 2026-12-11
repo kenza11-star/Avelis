@@ -29,13 +29,15 @@ def change_format(source, destination):
     adb('logcat', '-c')
     args = '\t'.join(['--export', f'--export-filename={destination}', source])
     adb('shell', f'am start -W -n {ACTIVITY} --es applicationArguments {shlex.quote(args)}')
+    previous = b''
     for _ in range(35):
         try:
             output = read_file(destination)
-            if output and not adb('shell', f'pidof {PACKAGE} || true').strip():
+            if output and output == previous:
                 return output
+            previous = output
         except subprocess.CalledProcessError:
-            pass
+            previous = b
         time.sleep(2)
     logs = adb('logcat', '-d', '-s', 'AVELIS_STARTUP:I')
     (OUT / f'{Path(destination).name}.log').write_bytes(logs)
