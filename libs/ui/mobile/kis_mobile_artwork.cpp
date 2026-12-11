@@ -27,4 +27,3 @@ QImage KisMobileArtwork::readPreview(const QString &path)
     reader.setScaledSize(size.scaled({240, 240}, Qt::KeepAspectRatio));
     return reader.read();
 }
-

@@ -194,6 +194,19 @@ KisMobileMoreSheet::KisMobileMoreSheet(KisViewManager *viewManager, QWidget *par
 
     addActionButton(quickGrid, 2, 1, "zoom_to_fit", i18n("Fit canvas"));
     addActionButton(quickGrid, 2, 2, "reset_canvas_rotation", i18n("Reset rotation"));
+    addActionButton(quickGrid, 3, 0, "mirror_canvas_around_canvas", i18n("Flip view"));
+    addActionButton(quickGrid, 3, 1, "image_properties", i18n("Canvas settings"));
+    addActionButton(quickGrid, 3, 2, "show_brush_editor", i18n("Brush editor"));
+
+    QGridLayout *animationGrid = nullptr;
+    addSection(containerLayout, container, i18n("Animation"), &animationGrid);
+    addActionButton(animationGrid, 0, 0, "add_blank_frame", i18n("New frame"));
+    addActionButton(animationGrid, 0, 1, "add_duplicate_frame", i18n("Duplicate frame"));
+    addActionButton(animationGrid, 0, 2, "toggle_onion_skin", i18n("Onion skin"));
+    addActionButton(animationGrid, 1, 0, "previous_frame", i18n("Previous frame"));
+    addActionButton(animationGrid, 1, 1, "next_frame", i18n("Next frame"));
+    addActionButton(animationGrid, 1, 2, "render_animation", i18n("Export animation"));
+
 
     // every top-level menu of Krita stays reachable
     QGridLayout *menusGrid = nullptr;

@@ -382,14 +382,24 @@ KisMobileColorSheet::KisMobileColorSheet(QWidget *parent)
 {
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
+    auto *target = new QComboBox(this);
+    target->addItems({i18n("Foreground color"), i18n("Background color")});
+    target->setAccessibleName(i18n("Color to edit"));
+    target->setMinimumHeight(44);
+    layout->addWidget(target);
     m_picker = new KisMobileColorPicker(this);
     layout->addWidget(m_picker);
+    connect(target, qOverload<int>(&QComboBox::currentIndexChanged), this, [this](int index) {
+        m_editBackground = index == 1;
+        aboutToShow();
+    });
     connect(m_picker, &KisMobileColorPicker::colorChanged, this, &KisMobileColorSheet::slotPickerColorChanged);
     connect(m_picker, &KisMobileColorPicker::colorCommitted, this, &KisMobileColorSheet::slotPickerColorCommitted);
     connect(m_picker, &KisMobileColorPicker::eyedropperRequested, this, &KisMobileColorSheet::eyedropperRequested);
     connect(m_picker, &KisMobileColorPicker::paletteColorSelected, this, [this](const KoColor &color) {
         if (m_provider) {
-            m_provider->setFGColor(color);
+            if (m_editBackground) m_provider->setBGColor(color);
+            else m_provider->setFGColor(color);
             addHistoryColor(color.toQColor());
         }
     });
@@ -400,16 +410,21 @@ void KisMobileColorSheet::setResourceProvider(KisCanvasResourceProvider *provide
     if (m_provider) disconnect(m_provider, nullptr, this, nullptr);
     m_provider = provider;
     if (!m_provider) return;
-    connect(m_provider, &KisCanvasResourceProvider::sigFGColorChanged, this, &KisMobileColorSheet::slotFgColorChanged);
+    connect(m_provider, &KisCanvasResourceProvider::sigFGColorChanged, this, [this](const KoColor &color) {
+        if (!m_editBackground) slotFgColorChanged(color);
+    });
+    connect(m_provider, &KisCanvasResourceProvider::sigBGColorChanged, this, [this](const KoColor &color) {
+        if (m_editBackground) slotFgColorChanged(color);
+    });
     connect(m_provider, &KisCanvasResourceProvider::sigFGColorUsed, this, [this](const KoColor &color) {
         addHistoryColor(color.toQColor());
     });
-    slotFgColorChanged(m_provider->fgColor());
+    slotFgColorChanged(m_editBackground ? m_provider->bgColor() : m_provider->fgColor());
 }
 
 void KisMobileColorSheet::aboutToShow()
 {
-    if (m_provider) slotFgColorChanged(m_provider->fgColor());
+    if (m_provider) slotFgColorChanged(m_editBackground ? m_provider->bgColor() : m_provider->fgColor());
     m_picker->snapshotPrevious();
 }
 
@@ -421,10 +436,11 @@ void KisMobileColorSheet::slotFgColorChanged(const KoColor &color)
 void KisMobileColorSheet::slotPickerColorChanged(const QColor &color)
 {
     if (!m_provider) return;
-    KoColor value = m_provider->fgColor();
+    KoColor value = m_editBackground ? m_provider->bgColor() : m_provider->fgColor();
     value.fromQColor(color);
     m_blockProviderUpdates = true;
-    m_provider->setFGColor(value);
+    if (m_editBackground) m_provider->setBGColor(value);
+    else m_provider->setFGColor(value);
     m_blockProviderUpdates = false;
 }
 

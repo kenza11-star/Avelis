@@ -8,6 +8,8 @@
 
 #include <QAbstractItemView>
 #include <QApplication>
+#include <KConfigGroup>
+#include <KSharedConfig>
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QFont>
@@ -25,21 +27,17 @@
 
 namespace
 {
-    QString rgbaString(const QColor &color)
-    {
-        return QStringLiteral("rgba(%1, %2, %3, %4)")
-                .arg(color.red()).arg(color.green()).arg(color.blue()).arg(color.alpha());
-    }
-
     QPalette s_savedPalette;
     bool s_themeApplied = false;
+    bool s_light = false;
 
-    QPalette mobileDarkPalette()
+    QPalette mobilePalette()
     {
         QPalette palette;
-        const QColor background(30, 32, 34);
-        const QColor base(36, 38, 40);
-        const QColor alt(44, 46, 48);
+        const QColor background = s_light ? QColor(241, 243, 245) : QColor(30, 32, 34);
+        const QColor base = s_light ? QColor(250, 251, 252) : QColor(36, 38, 40);
+        const QColor alt = s_light ? QColor(225, 230, 234) : QColor(44, 46, 48);
+        palette.setColor(QPalette::Mid, s_light ? QColor(190, 199, 207) : QColor(82, 89, 95));
         palette.setColor(QPalette::Window, background);
         palette.setColor(QPalette::WindowText, KisMobileStyle::textColor());
         palette.setColor(QPalette::Base, base);
@@ -64,12 +62,12 @@ namespace KisMobileStyle
 {
 
 QColor barBackgroundColor()      { return QColor(30, 30, 34, 230); }
-QColor sheetBackgroundColor()    { return QColor(38, 40, 42, 255); }
+QColor sheetBackgroundColor()    { return s_light ? QColor(246, 248, 249) : QColor(38, 40, 42); }
 QColor scrimColor()              { return QColor(0, 0, 0, 110); }
 QColor accentColor()             { return QColor(34, 118, 191); }
-QColor textColor()               { return QColor(236, 236, 236); }
-QColor dimTextColor()            { return QColor(158, 158, 166); }
-QColor separatorColor()          { return QColor(255, 255, 255, 32); }
+QColor textColor()               { return s_light ? QColor(31, 38, 45) : QColor(236, 236, 236); }
+QColor dimTextColor()            { return s_light ? QColor(89, 98, 107) : QColor(158, 158, 166); }
+QColor separatorColor()          { return s_light ? QColor(30, 39, 49, 65) : QColor(255, 255, 255, 54); }
 QColor buttonBackgroundColor()   { return QColor(255, 255, 255, 18); }
 QColor buttonPressedColor()      { return QColor(255, 255, 255, 44); }
 QColor dangerColor()             { return QColor(255, 90, 90); }
@@ -109,7 +107,7 @@ QString rootStyleSheet()
         "QSlider::groove:horizontal {"
         "   height: 6px;"
         "   border-radius: 3px;"
-        "   background-color: rgba(255, 255, 255, 48);"
+        "   background-color: palette(mid);"
         "}"
         "QSlider::sub-page:horizontal {"
         "   border-radius: 3px;"
@@ -179,13 +177,13 @@ QString rootStyleSheet()
         "   border-radius: 8px;"
         "   padding: 6px 10px;"
         "}"
-        ).arg(rgbaString(textColor()),
-              rgbaString(separatorColor()),
-              rgbaString(buttonBackgroundColor()),
-              rgbaString(buttonPressedColor()),
-              rgbaString(accentColor()),
-              rgbaString(dimTextColor()),
-              rgbaString(QColor(46, 46, 54, 255)));
+        ).arg(QStringLiteral("palette(window-text)"),
+              QStringLiteral("palette(mid)"),
+              QStringLiteral("palette(alternate-base)"),
+              QStringLiteral("palette(button)"),
+              QStringLiteral("palette(highlight)"),
+              QStringLiteral("palette(placeholder-text)"),
+              QStringLiteral("palette(base)"));
 }
 
 QToolButton *createIconButton(QWidget *parent, const QString &toolTip, int buttonSize, int iconSize)
@@ -228,8 +226,22 @@ void applyApplicationTheme()
     if (!app || s_themeApplied) return;
 
     s_savedPalette = app->palette();
-    app->setPalette(mobileDarkPalette());
+    s_light = KSharedConfig::openConfig()->group("AvelisMobileAppearance").readEntry("Light", false);
+    app->setPalette(mobilePalette());
     s_themeApplied = true;
+}
+
+bool lightTheme()
+{
+    return s_light;
+}
+
+void setLightTheme(bool light)
+{
+    if (!s_themeApplied || s_light == light) return;
+    s_light = light;
+    KSharedConfig::openConfig()->group("AvelisMobileAppearance").writeEntry("Light", light);
+    qApp->setPalette(mobilePalette());
 }
 
 void restoreApplicationTheme()

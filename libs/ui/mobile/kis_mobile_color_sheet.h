@@ -42,6 +42,7 @@ private:
     QPointer<KisCanvasResourceProvider> m_provider;
     KisMobileColorPicker *m_picker {nullptr};
     QList<QColor> m_history;
+    bool m_editBackground = false;
     bool m_blockProviderUpdates {false};
 };
 

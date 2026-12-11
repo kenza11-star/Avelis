@@ -9,12 +9,14 @@
 class KisMobileColorSwatch;
 class KisMobileSliderRow;
 class QToolButton;
+class QHBoxLayout;
 
 class KisMobileTopBar : public QWidget
 {
     Q_OBJECT
 public:
     explicit KisMobileTopBar(QWidget *parent = nullptr);
+    void setLeftHanded(bool enabled);
 
     QToolButton *menuButton() const { return m_menu; }
     QToolButton *undoButton() const { return m_undo; }
@@ -25,6 +27,7 @@ public:
     QToolButton *referenceButton() const { return m_reference; }
 
 private:
+    QHBoxLayout *m_toolbar;
     QToolButton *m_menu;
     QToolButton *m_undo;
     QToolButton *m_redo;
@@ -39,6 +42,7 @@ class KisMobileBottomBar : public QWidget
     Q_OBJECT
 public:
     explicit KisMobileBottomBar(QWidget *parent = nullptr);
+    void setLeftHanded(bool enabled);
 
     QToolButton *toolGridButton() const { return m_tools; }
     QToolButton *brushButton() const { return m_brush; }
@@ -52,6 +56,7 @@ public:
     KisMobileSliderRow *brushOpacitySlider() const { return m_opacity; }
 
 private:
+    QHBoxLayout *m_toolbar;
     QToolButton *m_tools;
     QToolButton *m_brush;
     QToolButton *m_eraser;

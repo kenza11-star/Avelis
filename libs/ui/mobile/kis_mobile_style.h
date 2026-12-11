@@ -54,6 +54,8 @@ namespace KisMobileStyle
     /// (dialog boxes and desktop widgets included).
     void applyApplicationTheme();
     void restoreApplicationTheme();
+    bool lightTheme();
+    void setLightTheme(bool light);
 
     /// Create a large square touch button (icon only)
     QToolButton *createIconButton(QWidget *parent,

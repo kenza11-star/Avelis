@@ -50,6 +50,7 @@ KisMobileTopBar::KisMobileTopBar(QWidget *parent)
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
     auto *toolbar = new QHBoxLayout;
+    m_toolbar = toolbar;
     toolbar->setContentsMargins(3, 2, 3, 2);
     toolbar->setSpacing(0);
     layout->addLayout(toolbar);
@@ -89,6 +90,7 @@ KisMobileBottomBar::KisMobileBottomBar(QWidget *parent)
     layout->addWidget(rule(this));
 
     auto *toolbar = new QHBoxLayout;
+    m_toolbar = toolbar;
     toolbar->setContentsMargins(3, 2, 3, 2);
     toolbar->setSpacing(0);
     layout->addLayout(toolbar);
@@ -107,4 +109,14 @@ KisMobileBottomBar::KisMobileBottomBar(QWidget *parent)
     m_gallery = addIcon(toolbar, i18n("Return to gallery"), "go-previous");
     toolbar->addStretch();
     styleBar(this);
+}
+
+void KisMobileTopBar::setLeftHanded(bool enabled)
+{
+    m_toolbar->setDirection(enabled ? QBoxLayout::RightToLeft : QBoxLayout::LeftToRight);
+}
+
+void KisMobileBottomBar::setLeftHanded(bool enabled)
+{
+    m_toolbar->setDirection(enabled ? QBoxLayout::RightToLeft : QBoxLayout::LeftToRight);
 }

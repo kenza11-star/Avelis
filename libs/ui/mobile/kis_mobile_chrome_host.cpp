@@ -11,6 +11,8 @@
 #include "kis_mobile_widgets.h"
 
 #include <QEvent>
+#include <KConfigGroup>
+#include <KSharedConfig>
 #include <QToolButton>
 #include <QVBoxLayout>
 
@@ -152,6 +154,11 @@ void KisMobileChromeHost::setEditorActive(bool active)
         return;
     }
     m_editorActive = active;
+    if (active) {
+        const bool leftHanded = KSharedConfig::openConfig()->group("AvelisMobileAppearance").readEntry("LeftHanded", false);
+        m_topBar->setLeftHanded(leftHanded);
+        m_bottomBar->setLeftHanded(leftHanded);
+    }
     if (!active && m_sheetOpen) {
         hideSheet();
     }

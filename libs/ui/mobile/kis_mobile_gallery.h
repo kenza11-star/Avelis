@@ -5,7 +5,7 @@
 #define KIS_MOBILE_GALLERY_H
 
 #include <QCache>
-#include <QImage>
+#include <QIcon>
 #include <QSet>
 #include <QThreadPool>
 #include <QWidget>
@@ -13,6 +13,7 @@
 class KisDocument;
 class KisMainWindow;
 class QLabel;
+class QLineEdit;
 class QListView;
 class QModelIndex;
 class QPushButton;
@@ -37,6 +38,7 @@ private:
     void newFolder();
     void showActions();
     void updateSelection();
+    void filterArtwork();
     void requestVisiblePreviews();
     QString requestName(const QString &title, const QString &initial = {});
     bool insideGallery(const QString &path) const;
@@ -46,13 +48,14 @@ private:
     QString m_folder;
     QLabel *m_title;
     QLabel *m_empty;
+    QLineEdit *m_search;
     QPushButton *m_back;
     QPushButton *m_select;
     QPushButton *m_edit;
     QListView *m_grid;
     QStandardItemModel *m_model;
     Sort m_sort = Modified;
-    QCache<QString, QImage> m_previews;
+    QCache<QString, QIcon> m_previews;
     QSet<QString> m_loading;
     QThreadPool m_thumbnailPool;
     bool m_loggedFirstPaint = false;

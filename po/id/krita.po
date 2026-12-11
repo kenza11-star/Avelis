@@ -72075,3 +72075,124 @@ msgstr ""
 #~ msgctxt "Resolution for recorded frames"
 #~ msgid "Resolution:"
 #~ msgstr "Resolusi:"
+
+#, kde-format
+msgid "My Gallery (%1)"
+msgstr "Galeri Saya (%1)"
+
+msgid "Save to My Gallery"
+msgstr "Simpan ke Galeri Saya"
+
+msgid "New artwork"
+msgstr "Karya baru"
+
+msgid "Create canvas"
+msgstr "Buat kanvas"
+
+msgid "Canvas settings"
+msgstr "Pengaturan kanvas"
+
+msgid "Canvas sizes"
+msgstr "Ukuran kanvas"
+
+msgid "Search artwork in this folder"
+msgstr "Cari karya di folder ini"
+
+msgid "Search artwork"
+msgstr "Cari karya"
+
+msgid "No artwork matches this search."
+msgstr "Tidak ada karya yang cocok."
+
+msgid "Create or import artwork to start your gallery."
+msgstr "Buat atau impor karya untuk memulai galeri."
+
+msgid "Save artwork"
+msgstr "Simpan karya"
+
+msgid "Return to gallery"
+msgstr "Kembali ke galeri"
+
+msgid "Close panel"
+msgstr "Tutup panel"
+
+msgid "Light appearance"
+msgstr "Tema terang"
+
+msgid "Left-handed editor"
+msgstr "Editor untuk pengguna kidal"
+
+msgid "Thumbnail memory"
+msgstr "Memori pratinjau"
+
+msgid "Large cache"
+msgstr "Cache besar"
+
+msgid "New folder"
+msgstr "Folder baru"
+
+msgid "Move to folder"
+msgstr "Pindahkan ke folder"
+
+msgid "Import artwork"
+msgstr "Impor karya"
+
+msgid "Share artwork"
+msgstr "Bagikan karya"
+
+msgid "Artwork information"
+msgstr "Informasi karya"
+
+msgid "Recover artwork"
+msgstr "Pulihkan karya"
+
+msgid "Recover selected"
+msgstr "Pulihkan pilihan"
+
+msgid "Choose the autosaves to open. The rest stay available."
+msgstr "Pilih simpan otomatis yang ingin dibuka. Sisanya tetap tersedia."
+
+msgid "Discard all"
+msgstr "Buang semua"
+
+msgid "Drag layers to reorder"
+msgstr "Seret untuk mengurutkan lapisan"
+
+msgid "Select multiple layers"
+msgstr "Pilih beberapa lapisan"
+
+msgid "Export all layers as PNG ZIP"
+msgstr "Ekspor semua lapisan sebagai ZIP PNG"
+
+msgid "Export layers"
+msgstr "Ekspor lapisan"
+
+msgid "Use brush"
+msgstr "Gunakan kuas"
+
+msgid "Search brushes"
+msgstr "Cari kuas"
+
+msgid "Stroke smoothing"
+msgstr "Penghalusan goresan"
+
+msgid "Color to edit"
+msgstr "Warna yang diedit"
+
+msgid "Hexadecimal color"
+msgstr "Warna heksadesimal"
+
+msgid "Saved palettes"
+msgstr "Palet tersimpan"
+
+msgid "Find a drawing tool"
+msgstr "Cari alat gambar"
+
+msgid "Fit canvas"
+msgstr "Paskan kanvas"
+
+msgid "Flip view"
+msgstr "Balik tampilan"
+
+msgid "Export animation"
+msgstr "Ekspor animasi"

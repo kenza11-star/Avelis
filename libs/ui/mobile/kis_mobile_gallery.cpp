@@ -28,6 +28,9 @@
 
 #include <klocalizedstring.h>
 #include <kis_icon.h>
+#include <kis_image_config.h>
+#include <KConfigGroup>
+#include <KSharedConfig>
 #include "KisDocument.h"
 #include "KisAndroidTraceScope.h"
 #include "KisAndroidUtils.h"
@@ -37,12 +40,47 @@
 #include "KisView.h"
 #include "kis_mobile_canvas_dialog.h"
 #include "kis_mobile_artwork.h"
+#include "kis_mobile_style.h"
 
 #include <algorithm>
 
 namespace
 {
 enum ItemRole { PathRole = Qt::UserRole + 1, FolderRole, ManagedRole, PreviewKeyRole };
+
+constexpr int MiB = 1024 * 1024;
+
+int thumbnailCacheBudget(int profile)
+{
+    if (profile == 0) return 6 * MiB;
+    if (profile == 1) return 12 * MiB;
+    if (profile == 2) return 24 * MiB;
+    const int memory = KisImageConfig::totalRAM();
+    return memory > 0 && memory < 4096 ? 6 * MiB : 12 * MiB;
+}
+
+class GalleryArtworkItem final : public QStandardItem
+{
+public:
+    GalleryArtworkItem(const QIcon &placeholder, const QString &label, QCache<QString, QIcon> &previews)
+        : QStandardItem(placeholder, label), m_previews(previews)
+    {
+    }
+
+    QVariant data(int role) const override
+    {
+        if (role == Qt::DecorationRole) {
+            const QString key = QStandardItem::data(PreviewKeyRole).toString();
+            if (const QIcon *preview = m_previews.object(key); preview && !preview->isNull()) {
+                return *preview;
+            }
+        }
+        return QStandardItem::data(role);
+    }
+
+private:
+    QCache<QString, QIcon> &m_previews;
+};
 
 QPushButton *button(const QString &label, QWidget *parent)
 {
@@ -58,7 +96,8 @@ KisMobileGallery::KisMobileGallery(KisMainWindow *window)
     , m_window(window)
     , m_root(QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)).filePath(QStringLiteral("Artworks")))
     , m_folder(m_root)
-    , m_previews(12 * 1024 * 1024)
+    , m_previews(thumbnailCacheBudget(KSharedConfig::openConfig()->group("AvelisMobileAppearance")
+                                                   .readEntry("ThumbnailCacheProfile", -1)))
 {
     setObjectName(QStringLiteral("avelisArtworkGallery"));
     m_thumbnailPool.setMaxThreadCount(1);
@@ -101,6 +140,14 @@ KisMobileGallery::KisMobileGallery(KisMainWindow *window)
     });
     headerLayout->addWidget(m_select);
     layout->addWidget(header);
+
+    m_search = new QLineEdit(this);
+    m_search->setPlaceholderText(i18n("Search artwork in this folder"));
+    m_search->setAccessibleName(i18n("Search artwork"));
+    m_search->setClearButtonEnabled(true);
+    m_search->setMinimumHeight(44);
+    layout->addWidget(m_search);
+    connect(m_search, &QLineEdit::textChanged, this, &KisMobileGallery::filterArtwork);
 
     m_model = new QStandardItemModel(this);
     m_grid = new QListView(this);
@@ -242,7 +289,8 @@ void KisMobileGallery::refresh()
         const bool isFolder = file.isDir();
         const QString path = file.filePath();
         const QString name = isFolder ? file.fileName() : recentTitles.value(path, file.completeBaseName());
-        auto *item = new QStandardItem(isFolder ? folderIcon : artworkIcon, name);
+        QStandardItem *item = isFolder ? new QStandardItem(folderIcon, name)
+                                      : new GalleryArtworkItem(artworkIcon, name, m_previews);
         item->setEditable(false);
         item->setData(path, PathRole);
         item->setData(isFolder, FolderRole);
@@ -254,18 +302,30 @@ void KisMobileGallery::refresh()
                 const QString key = QStringLiteral("%1:%2:%3").arg(path)
                                         .arg(file.lastModified().toMSecsSinceEpoch()).arg(file.size());
                 item->setData(key, PreviewKeyRole);
-                if (const QImage *image = m_previews.object(key); image && !image->isNull()) {
-                    item->setIcon(QIcon(QPixmap::fromImage(*image)));
-                }
             }
         }
         m_model->appendRow(item);
     }
-    m_title->setText(m_folder == m_root ? i18n("Galeri Saya (%1)", artworks)
+    m_title->setText(m_folder == m_root ? i18n("My Gallery (%1)", artworks)
                                           : i18n("%1 (%2)", folder.dirName(), artworks));
     m_back->setVisible(m_folder != m_root);
-    m_grid->setVisible(!entries.isEmpty());
-    m_empty->setVisible(entries.isEmpty());
+    filterArtwork();
+}
+
+void KisMobileGallery::filterArtwork()
+{
+    const QString query = m_search->text().trimmed();
+    m_grid->clearSelection();
+    int visible = 0;
+    for (int row = 0; row < m_model->rowCount(); ++row) {
+        const bool matches = m_model->item(row)->text().contains(query, Qt::CaseInsensitive);
+        m_grid->setRowHidden(row, !matches);
+        if (matches) ++visible;
+    }
+    m_empty->setText(query.isEmpty() ? i18n("Create or import artwork to start your gallery.")
+                                    : i18n("No artwork matches this search."));
+    m_grid->setVisible(visible > 0);
+    m_empty->setVisible(visible == 0);
     updateSelection();
     QTimer::singleShot(0, this, &KisMobileGallery::requestVisiblePreviews);
 }
@@ -286,11 +346,9 @@ void KisMobileGallery::requestVisiblePreviews()
             QImage image = watcher->result();
             watcher->deleteLater();
             m_loading.remove(key);
-            m_previews.insert(key, new QImage(image), qMax(1, int(image.sizeInBytes())));
-            if (!image.isNull()) {
-                const auto matches = m_model->match(m_model->index(0, 0), PreviewKeyRole, key, 1, Qt::MatchExactly);
-                if (!matches.isEmpty()) m_model->itemFromIndex(matches.first())->setIcon(QIcon(QPixmap::fromImage(image)));
-            }
+            const QIcon preview = image.isNull() ? QIcon() : QIcon(QPixmap::fromImage(image));
+            m_previews.insert(key, new QIcon(preview), qMax(1, int(image.sizeInBytes())));
+            if (!image.isNull()) m_grid->viewport()->update();
             requestVisiblePreviews();
         });
         watcher->setFuture(QtConcurrent::run(&m_thumbnailPool, [path] { return KisMobileArtwork::readPreview(path); }));
@@ -376,7 +434,7 @@ void KisMobileGallery::saveArtwork(KisDocument *document)
         m_window->saveDocument(document, false, false);
         return;
     }
-    const QString name = requestName(i18n("Save to Galeri Saya"), i18n("Untitled"));
+    const QString name = requestName(i18n("Save to My Gallery"), i18n("Untitled"));
     if (name.isEmpty()) return;
     const QString path = QDir(m_folder).filePath(name + QStringLiteral(".kra"));
     if (!QDir().mkpath(m_folder) || QFileInfo::exists(path)) {
@@ -408,6 +466,30 @@ void KisMobileGallery::showActions()
 
     QMenu menu(this);
     QAction *folder = menu.addAction(i18n("New folder"));
+    QAction *light = menu.addAction(i18n("Light appearance"));
+    light->setCheckable(true);
+    light->setChecked(KisMobileStyle::lightTheme());
+    auto *left = menu.addAction(i18n("Left-handed editor"));
+    left->setCheckable(true);
+    left->setChecked(KSharedConfig::openConfig()->group("AvelisMobileAppearance").readEntry("LeftHanded", false));
+    connect(left, &QAction::toggled, this, [](bool checked) {
+        KSharedConfig::openConfig()->group("AvelisMobileAppearance").writeEntry("LeftHanded", checked);
+    });
+    auto *cacheMenu = menu.addMenu(i18n("Thumbnail memory"));
+    const int profile = KSharedConfig::openConfig()->group("AvelisMobileAppearance")
+                                .readEntry("ThumbnailCacheProfile", -1);
+    const QStringList profiles {i18n("Automatic"), i18n("Light"), i18n("Balanced"), i18n("Large cache")};
+    for (int i = 0; i < profiles.size(); ++i) {
+        auto *choice = cacheMenu->addAction(profiles[i]);
+        choice->setCheckable(true);
+        choice->setChecked(profile == i - 1);
+        connect(choice, &QAction::triggered, this, [this, i] {
+            KSharedConfig::openConfig()->group("AvelisMobileAppearance").writeEntry("ThumbnailCacheProfile", i - 1);
+            m_previews.setMaxCost(thumbnailCacheBudget(i - 1));
+            m_grid->viewport()->update();
+            requestVisiblePreviews();
+        });
+    }
     QMenu *sort = menu.addMenu(i18n("Sort by"));
     QAction *modified = sort->addAction(i18n("Modified date"));
     QAction *created = sort->addAction(i18n("Creation date"));
@@ -431,6 +513,10 @@ void KisMobileGallery::showActions()
     erase->setEnabled(canDelete);
     const QAction *action = menu.exec(mapToGlobal(QPoint(width() / 2, height() - 52)));
     if (!action) return;
+    if (action == light) {
+        KisMobileStyle::setLightTheme(light->isChecked());
+        return;
+    }
     if (action == folder) {
         newFolder();
         return;
