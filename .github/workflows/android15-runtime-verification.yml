@@ -15,7 +15,7 @@ jobs:
     env:
       PACKAGE: org.avelis.paint.debug
       ACTIVITY: org.avelis.paint.debug/org.krita.android.MainActivity
-      BUILD_RUN: '48726921776'
+      BUILD_RUN: '48769370760'
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -77,6 +77,7 @@ jobs:
           tools="$ANDROID_HOME/build-tools/36.0.0"
           bash build-tools/verify-android-apk-permissions.sh "$tools/aapt2" "$RUNNER_TEMP"/recovery/*.apk
           "$tools/apksigner" verify "$RUNNER_TEMP"/recovery/*.apk
+          python3 -c 'import sys; from zipfile import ZipFile; assert "lib/x86_64/lib_kritalayerszipexport_x86_64.so" in ZipFile(sys.argv[1]).namelist()' "$RUNNER_TEMP"/recovery/*.apk
           adb install "$RUNNER_TEMP"/recovery/*.apk
           adb shell dumpsys package "$PACKAGE" | grep -F 'android.permission.ACCESS_NETWORK_STATE: granted=true'
       - name: Prepare screenshot text recognition
@@ -85,6 +86,12 @@ jobs:
         shell: bash
         run: |
           python3 build-tools/verify-avelis-mobile-screens.py "$RUNNER_TEMP/avelis-runtime/screens"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ !cancelled() && steps.apk.outcome == 'success' }}
+        with:
+          name: Avelis-Android15-visual-evidence
+          path: ${{ runner.temp }}/avelis-runtime/screens/
+          if-no-files-found: warn
       - name: Verify fresh startup and repeated offline cold starts and warm resumes
         if: ${{ !cancelled() && steps.apk.outcome == 'success' }}
         shell: bash
