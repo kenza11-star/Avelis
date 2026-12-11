@@ -53,7 +53,7 @@ KisMobileChromeHost::KisMobileChromeHost(KisMainWindow *window, QObject *parent)
                                                        KisMobileStyle::smallButtonSize,
                                                        KisMobileStyle::smallIconSize);
 
-    m_restoreButton->setIcon(KisIconUtils::loadIcon("application-menu"));
+    m_restoreButton->setIcon(KisIconUtils::loadIcon("configure"));
 
     const QList<QWidget*> chromeWidgets {m_scrim, m_sheet, m_restoreButton};
     for (QWidget *widget : chromeWidgets) {

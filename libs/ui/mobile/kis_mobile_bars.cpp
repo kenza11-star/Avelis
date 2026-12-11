@@ -62,7 +62,7 @@ KisMobileTopBar::KisMobileTopBar(QWidget *parent)
     m_ruler = addIcon(toolbar, i18n("Drawing assistants"), "krita_tool_assistant");
     m_reference = addIcon(toolbar, i18n("Reference images"), "krita_tool_reference_images");
     toolbar->addStretch();
-    m_menu = addIcon(toolbar, i18n("Editor menu"), "application-menu");
+    m_menu = addIcon(toolbar, i18n("Editor menu"), "configure");
 
     layout->addWidget(rule(this));
     styleBar(this);
@@ -97,7 +97,7 @@ KisMobileBottomBar::KisMobileBottomBar(QWidget *parent)
     toolbar->addStretch();
     m_eraser = addIcon(toolbar, i18n("Eraser"), "draw-eraser");
     m_eraser->setCheckable(true);
-    m_brush = addIcon(toolbar, i18n("Brushes"), "krita_tool_brush");
+    m_brush = addIcon(toolbar, i18n("Brushes"), "krita_tool_freehand");
     m_tools = addIcon(toolbar, i18n("Tools"), "view-grid");
     m_color = new KisMobileColorSwatch(this);
     m_color->setFixedSize(44, 44);

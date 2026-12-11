@@ -342,7 +342,7 @@ void KisMobileSliderRow::showStepButtons()
             }
         });
     };
-    addStep(QStringLiteral("−"), i18n("Decrease"), -1, 2);
+    addStep(QStringLiteral("−"), i18n("Decrease"), -1, 1);
     addStep(QStringLiteral("+"), i18n("Increase"), 1, row->count());
 }
 

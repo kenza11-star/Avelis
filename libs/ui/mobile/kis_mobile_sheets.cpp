@@ -244,7 +244,7 @@ void KisMobileMoreSheet::addMenuButtons(QGridLayout *layout, QWidget *parent)
             icon = menu->actions().first()->icon();
         }
         if (icon.isNull()) {
-            icon = KisIconUtils::loadIcon("application-menu");
+            icon = KisIconUtils::loadIcon("configure");
         }
         button->setIcon(icon);
 

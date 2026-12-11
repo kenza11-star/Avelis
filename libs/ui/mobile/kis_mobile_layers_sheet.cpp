@@ -222,12 +222,12 @@ KisMobileLayersSheet::KisMobileLayersSheet(QWidget *parent)
     QToolButton *duplicateButton = addSmallButton(buttonsLayout, "duplicatelayer", i18n("Duplicate Layer"));
     QToolButton *upButton = addSmallButton(buttonsLayout, "arrowup", i18n("Move layer up"));
     QToolButton *downButton = addSmallButton(buttonsLayout, "arrowdown", i18n("Move layer down"));
-    auto *selectButton = addSmallButton(buttonsLayout, "edit-select-all", i18n("Select multiple layers"));
+    auto *selectButton = addSmallButton(buttonsLayout, "tool_rect_selection", i18n("Select multiple layers"));
     selectButton->setCheckable(true);
-    auto *dragButton = addSmallButton(buttonsLayout, "transform-move", i18n("Drag layers to reorder"));
+    auto *dragButton = addSmallButton(buttonsLayout, "krita_tool_move", i18n("Drag layers to reorder"));
     dragButton->setCheckable(true);
     buttonsLayout->addStretch(1);
-    QToolButton *moreButton = addSmallButton(buttonsLayout, "application-menu", i18n("Layer actions"));
+    QToolButton *moreButton = addSmallButton(buttonsLayout, "configure", i18n("Layer actions"));
 
     m_treeView = new MobileLayerTree(this);
     m_treeView->setHeaderHidden(true);

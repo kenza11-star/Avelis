@@ -43,6 +43,7 @@
 #include "KisPart.h"
 #include "KisViewManager.h"
 #include "KisView.h"
+#include "canvas/kis_canvas_controller.h"
 #include <kactioncollection.h>
 #include "kis_action_manager.h"
 #include "kis_canvas_resource_provider.h"
@@ -145,6 +146,11 @@ void KisMobileUiManager::uninstall(KisMainWindow *closingWindow)
 
     destroySheets();
     if (m_window && m_gallery && !closingWindow) {
+        for (KisView *view : m_window->findChildren<KisView *>()) {
+            auto *canvas = view->canvasController();
+            canvas->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
+            canvas->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
+        }
         m_window->setMobileGallery(nullptr);
         delete m_gallery.data();
     }
@@ -537,6 +543,12 @@ void KisMobileUiManager::wireChrome()
 
 void KisMobileUiManager::slotViewChanged()
 {
+    if (!m_installed) return;
+    if (m_window && m_window->activeView()) {
+        auto *canvas = m_window->activeView()->canvasController();
+        canvas->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        canvas->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    }
     KisViewManager *viewManager = m_window ? m_window->viewManager() : nullptr;
     KisCanvasResourceProvider *provider = viewManager ? viewManager->canvasResourceProvider() : nullptr;
 
