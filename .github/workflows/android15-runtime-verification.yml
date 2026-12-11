@@ -1,8 +1,8 @@
-name: Avelis V2 startup and drawing measurements
+name: Avelis mobile visual verification
 
 on:
   push:
-    branches: [verification/avelis-v2-benchmark]
+    branches: [verification/avelis-mobile-screens]
 
 permissions:
   contents: read
@@ -15,8 +15,7 @@ jobs:
     env:
       PACKAGE: org.avelis.paint.debug
       ACTIVITY: org.avelis.paint.debug/org.krita.android.MainActivity
-      BUILD_RUN: '48672766704'
-      BASELINE_RUN: '48585724420'
+      BUILD_RUN: '48677692420'
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -53,16 +52,6 @@ jobs:
           adb shell svc wifi disable
           adb shell svc data disable
           test "$(adb shell settings get global airplane_mode_on | tr -d '\r')" = 1
-      - name: Record drawing on the verified recovery build
-        shell: bash
-        run: |
-          out="$RUNNER_TEMP/avelis-runtime"
-          gh run download "$BASELINE_RUN" --repo "$GITHUB_REPOSITORY" -n Avelis-x86_64-debug -D "$RUNNER_TEMP/baseline"
-          adb install "$RUNNER_TEMP"/baseline/*.apk
-          if ! python3 build-tools/verify-android-drawing.py "$out/baseline-drawing" --baseline; then
-            echo "Baseline drawing automation blocked. See the captured screen and log."
-          fi
-          adb uninstall "$PACKAGE"
       - name: Download and audit the APK built from the recovery commit
         shell: bash
         run: |
@@ -89,28 +78,29 @@ jobs:
           "$tools/apksigner" verify "$RUNNER_TEMP"/recovery/*.apk
           adb install "$RUNNER_TEMP"/recovery/*.apk
           adb shell dumpsys package "$PACKAGE" | grep -F 'android.permission.ACCESS_NETWORK_STATE: granted=true'
+      - name: Capture portrait and landscape screens on Android 15
+        shell: bash
+        run: |
+          python3 build-tools/verify-avelis-mobile-screens.py "$RUNNER_TEMP/avelis-runtime/screens"
       - name: Verify fresh startup and repeated offline cold starts and warm resumes
         shell: bash
         run: |
+          adb shell pm clear "$PACKAGE"
           adb logcat -c
           out="$RUNNER_TEMP/avelis-runtime"
           bash build-tools/verify-android15-startup.sh 10 "$out" | tee "$out/startup-runs.tsv"
-          adb exec-out screencap -p > "$out/welcome.png"
-          adb logcat -d -b crash -v brief > "$out/recovery-crash.txt"
-          if grep -Eq 'ACCESS_NETWORK_STATE|org\.avelis\.paint\.debug|JNI DETECTED ERROR' "$out/recovery-crash.txt"; then
-            cat "$out/recovery-crash.txt"
+          adb logcat -d -b crash -v brief > "$out/v2-crash.txt"
+          if grep -Eq 'ACCESS_NETWORK_STATE|org\.avelis\.paint\.debug|JNI DETECTED ERROR' "$out/v2-crash.txt"; then
+            cat "$out/v2-crash.txt"
             exit 1
           fi
-          printf '\nOffline cold starts and warm resumes completed.\n\n```\n' >> "$GITHUB_STEP_SUMMARY"
-          cat "$out/startup-runs.tsv" >> "$GITHUB_STEP_SUMMARY"
-          printf '```\n' >> "$GITHUB_STEP_SUMMARY"
-      - name: Verify visible drawing and record the Android rendering trace
+      - name: Record the candidate Android drawing trace
         shell: bash
         run: |
-          python3 build-tools/verify-android-drawing.py "$RUNNER_TEMP/avelis-runtime/v2-drawing"
+          python3 build-tools/verify-android-drawing.py "$RUNNER_TEMP/avelis-runtime/candidate-drawing"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: Avelis-Android15-runtime-evidence
+          name: Avelis-Android15-mobile-screens
           path: ${{ runner.temp }}/avelis-runtime/
           if-no-files-found: warn
