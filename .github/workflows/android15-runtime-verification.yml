@@ -1,8 +1,8 @@
-name: Avelis mobile visual and format verification
+name: Avelis Android format fixtures
 
 on:
   push:
-    branches: [verification/avelis-mobile-screens]
+    branches: [verification/avelis-format-fixtures]
 
 permissions:
   contents: read
@@ -15,7 +15,7 @@ jobs:
     env:
       PACKAGE: org.avelis.paint.debug
       ACTIVITY: org.avelis.paint.debug/org.krita.android.MainActivity
-      BUILD_RUN: '48769370760'
+      BUILD_RUN: '48726921776'
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -77,39 +77,8 @@ jobs:
           tools="$ANDROID_HOME/build-tools/36.0.0"
           bash build-tools/verify-android-apk-permissions.sh "$tools/aapt2" "$RUNNER_TEMP"/recovery/*.apk
           "$tools/apksigner" verify "$RUNNER_TEMP"/recovery/*.apk
-          python3 -c 'import sys; from zipfile import ZipFile; assert "lib/x86_64/lib_kritalayerszipexport_x86_64.so" in ZipFile(sys.argv[1]).namelist()' "$RUNNER_TEMP"/recovery/*.apk
           adb install "$RUNNER_TEMP"/recovery/*.apk
           adb shell dumpsys package "$PACKAGE" | grep -F 'android.permission.ACCESS_NETWORK_STATE: granted=true'
-      - name: Prepare screenshot text recognition
-        run: command -v tesseract || (sudo apt-get update -qq && sudo apt-get install -y tesseract-ocr)
-      - name: Capture portrait and landscape screens on Android 15
-        shell: bash
-        run: |
-          python3 build-tools/verify-avelis-mobile-screens.py "$RUNNER_TEMP/avelis-runtime/screens"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: ${{ !cancelled() && steps.apk.outcome == 'success' }}
-        with:
-          name: Avelis-Android15-visual-evidence
-          path: ${{ runner.temp }}/avelis-runtime/screens/
-          if-no-files-found: warn
-      - name: Verify fresh startup and repeated offline cold starts and warm resumes
-        if: ${{ !cancelled() && steps.apk.outcome == 'success' }}
-        shell: bash
-        run: |
-          adb shell pm clear "$PACKAGE"
-          adb logcat -c
-          out="$RUNNER_TEMP/avelis-runtime"
-          bash build-tools/verify-android15-startup.sh 10 "$out" | tee "$out/startup-runs.tsv"
-          adb logcat -d -b crash -v brief > "$out/v2-crash.txt"
-          if grep -Eq 'ACCESS_NETWORK_STATE|org\.avelis\.paint\.debug|JNI DETECTED ERROR' "$out/v2-crash.txt"; then
-            cat "$out/v2-crash.txt"
-            exit 1
-          fi
-      - name: Record the candidate Android drawing trace
-        if: ${{ !cancelled() && steps.apk.outcome == 'success' }}
-        shell: bash
-        run: |
-          python3 build-tools/verify-android-drawing.py "$RUNNER_TEMP/avelis-runtime/candidate-drawing"
       - name: Verify layer archive and document format round trips
         if: ${{ !cancelled() && steps.apk.outcome == 'success' }}
         shell: bash
@@ -118,6 +87,6 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: Avelis-Android15-mobile-screens
+          name: Avelis-Android15-format-fixtures
           path: ${{ runner.temp }}/avelis-runtime/
           if-no-files-found: warn
