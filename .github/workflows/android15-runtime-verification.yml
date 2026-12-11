@@ -16,6 +16,7 @@ jobs:
       PACKAGE: org.avelis.paint.debug
       ACTIVITY: org.avelis.paint.debug/org.krita.android.MainActivity
       BUILD_RUN: '48726921776'
+      AVELIS_EXTENDED_ONLY: '1'
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
