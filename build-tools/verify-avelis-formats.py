@@ -79,11 +79,23 @@ def main():
     home = adb('shell', 'run-as', PACKAGE, 'pwd').decode().strip()
     source = home + '/files/layer-fixture.kra'
     with Path('libs/ui/tests/data/load_test.kra').open('rb') as fixture:
-        subprocess.run(['adb', 'shell', '-T', f"run-as {PACKAGE} sh -c 'cat > files/layer-fixture.kra'"],
+        subprocess.run(['adb', 'shell', '-T', f"run-as {PACKAGE} sh -c 'mkdir -p files && cat > files/layer-fixture.kra'"],
                        stdin=fixture, check=True, timeout=25)
 
     if read_file(source) != Path('libs/ui/tests/data/load_test.kra').read_bytes():
         raise RuntimeError('The original fixture differs after transfer to Android')
+
+    adb('shell', 'am', 'force-stop', PACKAGE)
+    adb('logcat', '-c')
+    adb('shell', 'am', 'start', '-W', '-n', ACTIVITY)
+    for _ in range(65):
+        logs = adb('logcat', '-d', '-s', 'AVELIS_STARTUP:I')
+        if b'Qt event loop processing events' in logs:
+            break
+        time.sleep(3)
+    else:
+        (OUT / 'first-start.log').write_bytes(logs)
+        raise RuntimeError('App initialization did not finish before format testing')
 
     signatures = {
         'kra': b'PK', 'krz': b'PK', 'psd': b'8BPS', 'ora': b'PK',
