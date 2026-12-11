@@ -15,7 +15,7 @@ jobs:
     env:
       PACKAGE: org.avelis.paint.debug
       ACTIVITY: org.avelis.paint.debug/org.krita.android.MainActivity
-      BUILD_RUN: '48678997454'
+      BUILD_RUN: '48722316376'
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -56,12 +56,12 @@ jobs:
         id: apk
         shell: bash
         run: |
-          deadline=$((SECONDS + 4000))
+          deadline=$((SECONDS + 5000))
           until gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN/artifacts" \
                  --jq '[.artifacts[] | select(.name == "Avelis-x86_64-debug" and .expired == false)] | length' \
                  | grep -qx 1; do
             if (( SECONDS >= deadline )); then
-              echo 'The recovery run did not produce its x86_64 APK' >&2
+              echo 'The build did not produce its x86_64 APK' >&2
               exit 1
             fi
             state="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN" --jq .status || true)"

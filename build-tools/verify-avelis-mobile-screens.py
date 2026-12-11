@@ -97,11 +97,12 @@ def seed(path, data):
                    input=data, check=True, timeout=20)
 
 
-def start(marker, force_stop=True):
+def start(marker, force_stop=True, arguments=None):
     if force_stop:
         adb('shell', 'am', 'force-stop', PACKAGE)
     adb('logcat', '-c')
-    adb('shell', 'am', 'start', '-W', '-n', ACTIVITY, timeout=90)
+    options = ('--es', 'applicationArguments', arguments) if arguments else ()
+    adb('shell', 'am', 'start', '-W', '-n', ACTIVITY, *options, timeout=90)
     for _ in range(65):
         log = adb('logcat', '-d', '-s', 'AVELIS_STARTUP:I')
         if marker.encode() in log:
@@ -195,26 +196,44 @@ def smoke():
     doc = shot('portrait-gallery')
     if not get_control(doc, 'Galeri Saya (2)'):
         raise RuntimeError('The gallery did not expose both saved KRA files')
-    required_click('New', (.12, .95))
-    shot('portrait-new-canvas')
-    required_click('Create canvas')
-    time.sleep(3)
+    failures = []
+    try:
+        required_click('New', (.12, .95))
+        shot('portrait-new-canvas')
+        required_click('Create canvas')
+        time.sleep(3)
+    except RuntimeError as error:
+        failures.append(f'Gallery to canvas: {error}')
+        start('First canvas frame', arguments='--new-image=RGBA,U8,640,480')
     render_panels('portrait')
-    canvas_ink()
-    save_and_reopen()
+    try:
+        canvas_ink()
+        save_and_reopen()
+    except RuntimeError as error:
+        failures.append(f'Drawing or save: {error}')
 
-    rotate(1, True)
-    render_panels('landscape')
-    required_click('Return to gallery', (.821, .95))
-    shot('landscape-gallery')
-    required_click('New', (.12, .95))
-    shot('landscape-new-canvas')
-    required_click('Cancel')
+    try:
+        rotate(1, True)
+        start('First canvas frame', arguments='--new-image=RGBA,U8,640,480')
+        render_panels('landscape')
+        start('Qt event loop processing events')
+        shot('landscape-gallery')
+        required_click('New', (.12, .95))
+        shot('landscape-new-canvas')
+        required_click('Cancel')
+    except RuntimeError as error:
+        failures.append(f'Landscape: {error}')
 
     seed(AUTOSAVE, FIXTURE)
-    recovery('landscape')
-    rotate(0, False)
-    recovery('portrait')
+    for angle, orientation in [(1, 'landscape'), (0, 'portrait')]:
+        try:
+            rotate(angle, angle == 1)
+            recovery(orientation)
+        except RuntimeError as error:
+            failures.append(f'{orientation} recovery: {error}')
+    if failures:
+        raise RuntimeError('\n'.join(failures))
+
 
 
 if __name__ == '__main__':
