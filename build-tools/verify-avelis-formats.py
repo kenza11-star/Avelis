@@ -2,6 +2,7 @@
 """Exercise the Android application's real export/import filters through Krita CLI."""
 import io
 import json
+import os
 from pathlib import Path
 import shlex
 import struct
@@ -75,15 +76,41 @@ def check_layers(result):
         return f'{len(layers)} transparent-capable layer PNGs at {size[0]} × {size[1]}'
 
 
+def push_fixture(path, data):
+    subprocess.run(['adb', 'shell', '-T', f"run-as {PACKAGE} sh -c 'mkdir -p files && cat > {path}'"],
+                   input=data, check=True, timeout=25)
+    if read_file(path) != data:
+        raise RuntimeError(f'Fixture bytes differ at {path}')
+
+
+def extended_formats(home, tests):
+    # A PSB v2 header with a 64-bit section size and raw RGB channel planes.
+    psb = (struct.pack('>4sH6xHIIHHIIQH', b'8BPS', 2, 3, 2, 3, 8, 3, 0, 0, 0, 0)
+           + bytes([255, 128, 64, 32, 16, 0] + [32, 64, 128, 255, 0, 16] + [16, 0, 32, 64, 128, 255]))
+    svg = (b'<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64">'
+           b'<rect x="8" y="8" width="40" height="30" fill="#26689f"/></svg>')
+    for suffix, data in [('psb', psb), ('svg', svg)]:
+        try:
+            path = home + f'/files/fixture.{suffix}'
+            push_fixture(path, data)
+            result = change_format(path, home + f'/files/reopened-{suffix}.kra')
+            xml = check_kra(result)
+            if suffix == 'psb' and (b'width="3"' not in xml or b'height="2"' not in xml):
+                raise RuntimeError('PSB dimensions were not preserved')
+            if suffix == 'svg' and b'nodetype="shapelayer"' not in xml:
+                raise RuntimeError('SVG reopened without the original vector layer')
+            (OUT / f'{suffix}-reopened.xml').write_bytes(xml)
+            tests.append((suffix, 'PASS', 'Import verified by saving to KRA'))
+        except (RuntimeError, BadZipFile, KeyError, subprocess.SubprocessError) as error:
+            tests.append((suffix, 'FAILED', str(error)))
+        (OUT / 'formats.json').write_text(json.dumps(tests, indent=2))
+        print(tests[-1], flush=True)
+
+
 def main():
     home = adb('shell', 'run-as', PACKAGE, 'pwd').decode().strip()
     source = home + '/files/layer-fixture.kra'
-    with Path('libs/ui/tests/data/load_test.kra').open('rb') as fixture:
-        subprocess.run(['adb', 'shell', '-T', f"run-as {PACKAGE} sh -c 'mkdir -p files && cat > files/layer-fixture.kra'"],
-                       stdin=fixture, check=True, timeout=25)
-
-    if read_file(source) != Path('libs/ui/tests/data/load_test.kra').read_bytes():
-        raise RuntimeError('The original fixture differs after transfer to Android')
+    push_fixture(source, Path('libs/ui/tests/data/load_test.kra').read_bytes())
 
     adb('shell', 'am', 'force-stop', PACKAGE)
     adb('logcat', '-c')
@@ -103,7 +130,8 @@ def main():
         'bmp': b'BM', 'tif': None, 'tga': None, 'gif': b'GIF',
     }
     tests = []
-    for suffix, signature in [('zip', b'PK'), *signatures.items()]:
+    entries = [] if os.environ.get('AVELIS_EXTENDED_ONLY') else [('zip', b'PK'), *signatures.items()]
+    for suffix, signature in entries:
         try:
             path = home + f'/files/roundtrip.{suffix}'
             result = change_format(source, path)
@@ -126,6 +154,7 @@ def main():
         print(tests[-1], flush=True)
         if suffix == 'zip' and tests[-1][1] == 'FAILED':
             (OUT / 'zip-diagnostic.txt').write_bytes(adb('logcat', '-d', '-t', '1000'))
+    extended_formats(home, tests)
     if any(status == 'FAILED' for _, status, _ in tests):
         raise SystemExit(1)
 
