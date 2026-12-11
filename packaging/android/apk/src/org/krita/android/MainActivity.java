@@ -175,8 +175,8 @@ public class MainActivity extends QtActivity {
             Intent share = new Intent(Intent.ACTION_SEND)
                     .setType("application/x-krita")
                     .putExtra(Intent.EXTRA_STREAM, uri)
-                    .setClipData(ClipData.newRawUri("Avelis artwork", uri))
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            share.setClipData(ClipData.newRawUri("Avelis artwork", uri));
             try {
                 startActivity(Intent.createChooser(share, ""));
             } catch (ActivityNotFoundException | SecurityException e) {
