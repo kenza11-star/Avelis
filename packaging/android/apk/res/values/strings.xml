@@ -38,4 +38,5 @@
 	<string name="ok">OK</string>
 	<string name="interface_scale_default">Interface scale: %d%% (default)</string>
 	<string name="interface_scale">Interface scale: %d%%</string>
+    <string name="avelis_share_unavailable">Could not share this artwork.</string>
 </resources>

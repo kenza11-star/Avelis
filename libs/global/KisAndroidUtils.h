@@ -39,6 +39,7 @@ KRITAGLOBAL_EXPORT bool isInFullScreen();
 
 // Enters or exits immersive mode if we're not in that state already.
 KRITAGLOBAL_EXPORT void setFullScreen(bool fullScreen);
+KRITAGLOBAL_EXPORT bool shareArtwork(const QString &path);
 
 // QFile::copy doesn't work on sandboxed directories, use this instead. The
 // value placed in outErrorMessage is not translated, use it for logging or

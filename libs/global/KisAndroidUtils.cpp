@@ -125,6 +125,20 @@ void setFullScreen(bool fullScreen)
     }
 }
 
+bool shareArtwork(const QString &path)
+{
+    QJniObject activity = QJniObject::callStaticObjectMethod("org/qtproject/qt5/android/QtNative",
+                                                             "activity", "()Landroid/app/Activity;");
+    if (!activity.isValid()) {
+        KisAndroidUtils::clearJniException(QStringLiteral("getting activity to share artwork"));
+        return false;
+    }
+    const QJniObject uri = QJniObject::fromString(path);
+    const bool requested = activity.callMethod<jboolean>("shareArtwork", "(Ljava/lang/String;)Z", uri.object());
+    KisAndroidUtils::clearJniException(QStringLiteral("opening artwork chooser"));
+    return requested;
+}
+
 namespace
 {
 bool copyFileContents(const QString &inputPath,

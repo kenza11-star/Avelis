@@ -139,6 +139,11 @@
 
         <activity android:name="org.qtproject.qt5.android.bindings.QtActivity" />
 
+        <provider android:name="org.krita.android.ArtworkShareProvider"
+                  android:authorities="${applicationId}.artworks"
+                  android:exported="false"
+                  android:grantUriPermissions="true" />
+
         <service android:name="org.krita.android.DocumentSaverService"
             android:foregroundServiceType="shortService"
             android:exported="false">

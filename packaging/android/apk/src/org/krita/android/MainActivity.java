@@ -13,6 +13,8 @@ import android.app.AlertDialog;
 import android.app.ApplicationExitInfo;
 import android.app.ForegroundServiceStartNotAllowedException;
 import android.app.ServiceStartNotAllowedException;
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
@@ -158,6 +160,32 @@ public class MainActivity extends QtActivity {
         }
 
         super.onNewIntent(intent);
+    }
+
+    @SuppressWarnings("unused") // called from Qt
+    public boolean shareArtwork(String path) {
+        final Uri uri;
+        try {
+            uri = path.startsWith("content://") ? Uri.parse(path) : ArtworkShareProvider.shareUri(this, path);
+        } catch (java.io.IOException e) {
+            Log.w(TAG, "Artwork is unavailable for sharing", e);
+            return false;
+        }
+        runOnUiThread(() -> {
+            Intent share = new Intent(Intent.ACTION_SEND)
+                    .setType("application/x-krita")
+                    .putExtra(Intent.EXTRA_STREAM, uri)
+                    .setClipData(ClipData.newRawUri("Avelis artwork", uri))
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            try {
+                startActivity(Intent.createChooser(share, ""));
+            } catch (ActivityNotFoundException | SecurityException e) {
+                Log.w(TAG, "Could not open the artwork chooser", e);
+                android.widget.Toast.makeText(this, org.krita.R.string.avelis_share_unavailable,
+                        android.widget.Toast.LENGTH_SHORT).show();
+            }
+        });
+        return true;
     }
 
     private String getUri(Intent intent) {

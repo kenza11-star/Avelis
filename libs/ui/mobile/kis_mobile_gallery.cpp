@@ -5,6 +5,8 @@
 
 #include <QDateTime>
 #include <QDir>
+#include <QDirIterator>
+#include <QHash>
 #include <QFutureWatcher>
 #include <QHBoxLayout>
 #include <QInputDialog>
@@ -201,17 +203,24 @@ void KisMobileGallery::refresh()
                       QDir::Dirs | QDir::Files | QDir::NoDotAndDotDot | QDir::AllDirs | QDir::NoSymLinks,
                       QDir::DirsFirst | QDir::Name);
     QSet<QString> realPaths;
+    QHash<QString, QString> recentTitles;
     for (const QFileInfo &file : entries) realPaths.insert(file.canonicalFilePath());
     if (m_folder == m_root) {
         const auto recent = KisRecentFilesManager::instance()->recentFiles();
         for (const auto &entry : recent) {
-            const QFileInfo file(entry.m_url.toLocalFile());
-            if (file.suffix().compare(QStringLiteral("kra"), Qt::CaseInsensitive) == 0 && file.isFile()) {
-                const QString identity = file.canonicalFilePath();
-                if (!identity.isEmpty() && !realPaths.contains(identity) && !insideGallery(identity)) {
-                    realPaths.insert(identity);
-                    entries.append(file);
-                }
+            const QString path = entry.m_url.isLocalFile() ? entry.m_url.toLocalFile() : entry.m_url.toString();
+            const QFileInfo file(path);
+            const bool content = path.startsWith(QLatin1String("content://"));
+            if (!file.isFile() && !content) continue;
+            const QString title = entry.m_displayName.isEmpty() ? file.fileName() : entry.m_displayName;
+            if (QFileInfo(title).suffix().compare(QStringLiteral("kra"), Qt::CaseInsensitive) != 0
+                    && file.suffix().compare(QStringLiteral("kra"), Qt::CaseInsensitive) != 0) continue;
+            const QString local = file.canonicalFilePath();
+            const QString identity = local.isEmpty() ? path : local;
+            if (!realPaths.contains(identity) && !insideGallery(identity)) {
+                realPaths.insert(identity);
+                recentTitles.insert(path, QFileInfo(title).completeBaseName());
+                entries.append(file);
             }
         }
     }
@@ -231,20 +240,23 @@ void KisMobileGallery::refresh()
     int artworks = 0;
     for (const QFileInfo &file : entries) {
         const bool isFolder = file.isDir();
-        const QString name = isFolder ? file.fileName() : file.completeBaseName();
+        const QString path = file.filePath();
+        const QString name = isFolder ? file.fileName() : recentTitles.value(path, file.completeBaseName());
         auto *item = new QStandardItem(isFolder ? folderIcon : artworkIcon, name);
         item->setEditable(false);
-        item->setData(file.absoluteFilePath(), PathRole);
+        item->setData(path, PathRole);
         item->setData(isFolder, FolderRole);
         item->setData(insideGallery(file.absoluteFilePath()), ManagedRole);
         item->setToolTip(name);
         if (!isFolder) {
             ++artworks;
-            const QString key = QStringLiteral("%1:%2:%3").arg(file.absoluteFilePath())
-                                    .arg(file.lastModified().toMSecsSinceEpoch()).arg(file.size());
-            item->setData(key, PreviewKeyRole);
-            if (const QImage *image = m_previews.object(key); image && !image->isNull()) {
-                item->setIcon(QIcon(QPixmap::fromImage(*image)));
+            if (!path.startsWith(QLatin1String("content://"))) {
+                const QString key = QStringLiteral("%1:%2:%3").arg(path)
+                                        .arg(file.lastModified().toMSecsSinceEpoch()).arg(file.size());
+                item->setData(key, PreviewKeyRole);
+                if (const QImage *image = m_previews.object(key); image && !image->isNull()) {
+                    item->setIcon(QIcon(QPixmap::fromImage(*image)));
+                }
             }
         }
         m_model->appendRow(item);
@@ -405,6 +417,12 @@ void KisMobileGallery::showActions()
     QAction *rename = menu.addAction(i18n("Rename"));
     QAction *copy = menu.addAction(i18n("Duplicate"));
     QAction *exportFile = menu.addAction(i18n("Open and export"));
+#ifdef Q_OS_ANDROID
+    QAction *share = menu.addAction(i18n("Share artwork"));
+    share->setEnabled(oneArtwork && (managed || path.startsWith(QLatin1String("content://"))));
+#endif
+    QAction *move = menu.addAction(i18n("Move to folder"));
+    move->setEnabled(canDelete);
     QAction *erase = menu.addAction(i18n("Delete selected artwork"));
     info->setEnabled(oneArtwork);
     rename->setEnabled(oneArtwork && managed && !isOpen(path));
@@ -441,6 +459,35 @@ void KisMobileGallery::showActions()
         open(first);
         if (m_window->activeView() && m_window->activeView()->document()->path() == path) m_window->slotExportFile();
         return;
+#ifdef Q_OS_ANDROID
+    } else if (action == share) {
+        if (!KisAndroidUtils::shareArtwork(path)) {
+            QMessageBox::warning(this, i18n("Artwork unavailable"), i18n("The artwork could not be shared."));
+        }
+        return;
+#endif
+    } else if (action == move) {
+        const QDir root(m_root);
+        QStringList folders {QStringLiteral(".")};
+        QDirIterator iterator(m_root, QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks, QDirIterator::Subdirectories);
+        while (iterator.hasNext()) folders.append(root.relativeFilePath(iterator.next()));
+        bool accepted = false;
+        const QString target = QInputDialog::getItem(this, i18n("Move to folder"), i18n("Gallery folder"),
+                                                       folders, 0, false, &accepted);
+        if (!accepted) return;
+        const QDir destination(root.filePath(target));
+        int failures = 0;
+        for (const QModelIndex &index : selected) {
+            const QString file = index.data(PathRole).toString();
+            const QString targetPath = QDir::cleanPath(destination.filePath(QFileInfo(file).fileName()));
+            if (file == targetPath) continue;
+            if (!insideGallery(file) || !QFile::rename(file, targetPath)) {
+                ++failures;
+            } else {
+                KisRecentFilesManager::instance()->remove(QUrl::fromLocalFile(file));
+            }
+        }
+        if (failures) QMessageBox::warning(this, i18n("Artwork could not be moved"), i18n("Some filenames may already exist in that folder."));
     } else if (action == erase && QMessageBox::question(this, i18n("Delete artwork"),
                i18np("Permanently delete the selected artwork?", "Permanently delete %1 selected artworks?", selected.size()),
                QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) == QMessageBox::Yes) {
