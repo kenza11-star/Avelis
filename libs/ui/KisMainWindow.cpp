@@ -199,7 +199,6 @@ public:
         , windowMenu(new KActionMenu(i18nc("@action:inmenu", "&Window"), parent))
         , documentMenu(new KActionMenu(i18nc("@action:inmenu", "New &View"), parent))
         , workspaceMenu(new KActionMenu(i18nc("@action:inmenu", "Wor&kspace"), parent))
-        , welcomePage(new KisWelcomePageWidget(parent))
         , widgetStack(new QStackedWidget(parent))
         , mdiArea(new QMdiArea(parent))
         , windowMapper(new KisSignalMapper(parent))
@@ -210,7 +209,6 @@ public:
         welcomeScroller = new QScrollArea();
         welcomeScroller->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
         welcomeScroller->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
-        welcomeScroller->setWidget(welcomePage);
         welcomeScroller->setWidgetResizable(true);
 
         widgetStack->addWidget(welcomeScroller);
@@ -348,17 +346,17 @@ public:
 
 class ScopedWidgetDisabler
 {
-    QWidget *widget;
+    QPointer<QWidget> widget;
 public:
     ScopedWidgetDisabler(QWidget *widget_)
         : widget(widget_)
     {
-        widget->setEnabled(false);
+        if (widget) widget->setEnabled(false);
     }
 
     ~ScopedWidgetDisabler()
     {
-        widget->setEnabled(true);
+        if (widget) widget->setEnabled(true);
     }
 };
 
@@ -518,7 +516,7 @@ KisMainWindow::KisMainWindow(QUuid uuid)
 #endif
 
     // the welcome screen needs to grab actions...so make sure this line goes after the createAction() so they exist
-    d->welcomePage->setMainWindow(this);
+    if (!KisMobileUiManager::shouldUseMobileUi()) setupDesktopWelcomePage();
 
     d->recentFiles->setRecentFilesModel(&KisRecentDocumentsModelWrapper::instance()->model());
 
@@ -691,12 +689,13 @@ KisMainWindow::KisMainWindow(QUuid uuid)
     if (KisMobileUiManager::shouldUseMobileUi()) {
         KisMobileUiManager::instance()->install(this);
     }
+    if (d->widgetStack->widget(0) == d->welcomeScroller) setupDesktopWelcomePage();
 }
 
 KisMainWindow::~KisMainWindow()
 {
     // detach the mobile UI chrome before anything else is destroyed
-    KisMobileUiManager::instance()->uninstall();
+    KisMobileUiManager::instance()->uninstall(this);
 
     //    Q_FOREACH (QAction *ac, actionCollection()->actions()) {
     //        QAction *action = qobject_cast<QAction*>(ac);
@@ -1128,7 +1127,7 @@ KisView *KisMainWindow::activeView() const
 
 bool KisMainWindow::openDocument(const QString &path, OpenFlags flags)
 {
-    ScopedWidgetDisabler disabler(d->welcomePage->dropFrameBorder);
+    ScopedWidgetDisabler disabler(d->welcomePage ? d->welcomePage->dropFrameBorder : nullptr);
     QApplication::processEvents(); // make UI more responsive
 
     if (!QFile(path).exists()) {
@@ -1349,7 +1348,8 @@ QImage KisMainWindow::layoutThumbnail()
     return layoutThumbnail;
 }
 
-bool KisMainWindow::saveDocument(KisDocument *document, bool saveas, bool isExporting, bool isAdvancedExporting )
+bool KisMainWindow::saveDocument(KisDocument *document, bool saveas, bool isExporting,
+                                 bool isAdvancedExporting, const QString &galleryPath)
 {
     if (!document) {
         return true;
@@ -1430,7 +1430,14 @@ bool KisMainWindow::saveDocument(KisDocument *document, bool saveas, bool isExpo
 
     bool ret = false;
 
-    if (document->path().isEmpty() || isExporting || saveas) {
+    if (!galleryPath.isEmpty()) {
+        if (!isExporting && !QFile::exists(galleryPath)) {
+            ret = document->saveAs(galleryPath, nativeFormat, true);
+            if (ret) {
+                KisPart::instance()->queueAddRecentURLToAllMainWindowsOnFileSaved(QUrl::fromLocalFile(galleryPath));
+            }
+        }
+    } else if (document->path().isEmpty() || isExporting || saveas) {
         // if you're just File/Save As'ing to change filter options you
         // don't want to be reminded about overwriting files etc.
         bool justChangingFilterOptions = false;
@@ -1837,7 +1844,31 @@ void KisMainWindow::switchTab(int index)
 
 bool KisMainWindow::isShowingWelcomeScreen() const
 {
-    return d->widgetStack->currentWidget() == d->welcomeScroller;
+    return d->widgetStack->currentIndex() == 0;
+}
+
+void KisMainWindow::setMobileGallery(QWidget *gallery)
+{
+    if (!gallery) setupDesktopWelcomePage();
+    const bool onWelcome = isShowingWelcomeScreen();
+    QWidget *home = d->widgetStack->widget(0);
+    QWidget *replacement = gallery ? gallery : d->welcomeScroller;
+    if (home != replacement) {
+        d->widgetStack->removeWidget(home);
+        d->widgetStack->insertWidget(0, replacement);
+        if (onWelcome) {
+            d->widgetStack->setCurrentWidget(replacement);
+        }
+    }
+}
+
+void KisMainWindow::setupDesktopWelcomePage()
+{
+    if (d->welcomePage) return;
+    d->welcomePage = new KisWelcomePageWidget(d->welcomeScroller);
+    d->welcomeScroller->setWidget(d->welcomePage);
+    d->welcomePage->setMainWindow(this);
+    connect(this, SIGNAL(themeChanged()), d->welcomePage, SLOT(slotUpdateThemeColors()), Qt::UniqueConnection);
 }
 
 void KisMainWindow::showWelcomeScreen(bool show)
@@ -1860,6 +1891,21 @@ void KisMainWindow::showWelcomeScreen(bool show)
 }
 
 void KisMainWindow::slotFileNew()
+{
+    if (!KisMobileUiManager::instance()->openNewCanvas(this)) {
+        slotFileNewDesktop();
+    }
+}
+
+void KisMainWindow::returnToMobileGallery()
+{
+    if (auto *window = d->mdiArea->activeSubWindow()) {
+        if (!window->close()) return;
+    }
+    showWelcomeScreen(true);
+}
+
+void KisMainWindow::slotFileNewDesktop()
 {
     KisDlgCreateNewDocument* dlg = new KisDlgCreateNewDocument(this);
     dlg->exec();
@@ -3153,7 +3199,6 @@ void KisMainWindow::createActions()
     d->themeManager->setThemeMenuAction(new KActionMenu(i18nc("@action:inmenu", "&Themes"), this));
     d->themeManager->registerThemeActions(actionCollection());
     connect(d->themeManager, SIGNAL(signalThemeChanged()), this, SLOT(slotThemeChanged()), Qt::QueuedConnection);
-    connect(this, SIGNAL(themeChanged()), d->welcomePage, SLOT(slotUpdateThemeColors()), Qt::UniqueConnection);
 #endif
     d->toggleDockers = actionManager->createAction("view_toggledockers");
 

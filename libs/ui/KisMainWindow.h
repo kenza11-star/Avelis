@@ -107,6 +107,8 @@ public:
      *  make sure to switch this first to make sure everything can communicate to the MDI area correctly
      */
     void showWelcomeScreen(bool show);
+    void setMobileGallery(QWidget *gallery);
+    void returnToMobileGallery();
 
     /**
      * Saves the document, asking for a filename if necessary.
@@ -118,7 +120,8 @@ public:
      *         (don't display anything in this case, the error dialog box is also implemented here
      *         but restore the original URL in slotFileSaveAs)
      */
-    bool saveDocument(KisDocument *document, bool saveas, bool isExporting, bool isAdvancedExporting = false);
+    bool saveDocument(KisDocument *document, bool saveas, bool isExporting, bool isAdvancedExporting = false,
+                      const QString &galleryPath = QString());
 
     /// Return the list of dock widgets belonging to this main window.
     QList<QDockWidget*> dockWidgets() const;
@@ -303,6 +306,7 @@ public Q_SLOTS:
 
 private Q_SLOTS:
     void slotLoadCompleted();
+    void slotFileNewDesktop();
     void slotLoadCanceled(const QString &);
     void slotSaveCompleted();
     void slotSaveCanceled(const QString &);
@@ -442,6 +446,8 @@ protected:
 private:
 
     friend class KisWelcomePageWidget;
+    friend class KisMobileGallery;
+    void setupDesktopWelcomePage();
     void dragMove(QDragMoveEvent *event);
     void dragLeave();
 

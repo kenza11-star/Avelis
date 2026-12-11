@@ -114,6 +114,7 @@ public:
     qreal value() const;
 
     void setTitle(const QString &title);
+    void showStepButtons();
 
 Q_SIGNALS:
     void valueChanged(qreal value);

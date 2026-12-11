@@ -9,7 +9,6 @@
 
 #include <QPointer>
 #include <QObject>
-#include <QMargins>
 
 class KisMainWindow;
 class KisMobileBottomBar;
@@ -20,15 +19,8 @@ class QToolButton;
 class QWidget;
 
 /**
- * Hosts and positions the floating chrome widgets of the mobile UI:
- * the top bar, the bottom bar and the slide-up bottom sheet.
- *
- * Normally the chrome widgets are children of the main window, translucent
- * and floating above the canvas. On platforms where the canvas is rendered
- * on a separate OS-managed surface (and therefore paints over all sibling
- * widgets) the chrome widgets become small frameless toplevel windows
- * pinned to the main window instead — the same approach the popup palette
- * uses.
+ * Lays out the editor bars and document surface. Temporary panels are hosted
+ * in a sheet that leaves the editor's layout intact.
  */
 class KisMobileChromeHost : public QObject
 {
@@ -60,17 +52,13 @@ protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
-    QWidget *createChromeWidget() const;
     void placeWidget(QWidget *widget, const QRect &geometry) const;
-    QRect topBarGeometry() const;
-    QRect bottomBarGeometry() const;
     QRect sheetGeometry() const;
     void updateChromeVisibility();
 
 private:
     QPointer<KisMainWindow> m_window;
     QPointer<QWidget> m_centralWidget;
-    QMargins m_centralMargins;
     QWidget *m_container {nullptr};
     bool m_useSeparateWindows {false};
 

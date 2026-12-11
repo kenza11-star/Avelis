@@ -10,6 +10,7 @@
 #include "kis_mobile_brush_sheet.h"
 #include "kis_mobile_chrome_host.h"
 #include "kis_mobile_color_sheet.h"
+#include "kis_mobile_gallery.h"
 #include "kis_mobile_layers_sheet.h"
 #include "kis_mobile_sheets.h"
 #include "kis_mobile_style.h"
@@ -22,6 +23,7 @@
 #include <QDockWidget>
 #include <QEvent>
 #include <QLayout>
+#include <QKeyEvent>
 #include <QMenuBar>
 #include <QScreen>
 #include <QSignalBlocker>
@@ -38,6 +40,7 @@
 #include "KisMainWindow.h"
 #include "KisPart.h"
 #include "KisViewManager.h"
+#include "KisView.h"
 #include <kactioncollection.h>
 #include "kis_action_manager.h"
 #include "kis_canvas_resource_provider.h"
@@ -92,6 +95,8 @@ void KisMobileUiManager::install(KisMainWindow *window)
         QCoreApplication::instance()->installEventFilter(this);
     }
 
+    m_gallery = new KisMobileGallery(window);
+    window->setMobileGallery(m_gallery);
     m_chromeHost = new KisMobileChromeHost(window, this);
     m_chromeHost->setEditorActive(!window->isShowingWelcomeScreen());
     connect(window, &KisMainWindow::welcomeScreenVisibilityChanged, m_chromeHost,
@@ -117,15 +122,12 @@ void KisMobileUiManager::install(KisMainWindow *window)
         }
     }
 
-    connect(window, &QWidget::windowTitleChanged,
-            this, &KisMobileUiManager::slotUpdateTitle);
-
     slotViewChanged();
 }
 
-void KisMobileUiManager::uninstall()
+void KisMobileUiManager::uninstall(KisMainWindow *closingWindow)
 {
-    if (!m_installed) return;
+    if (!m_installed || (closingWindow && closingWindow != m_window)) return;
 
     if (QCoreApplication::instance()) {
         QCoreApplication::instance()->removeEventFilter(this);
@@ -140,6 +142,11 @@ void KisMobileUiManager::uninstall()
     }
 
     destroySheets();
+    if (m_window && m_gallery && !closingWindow) {
+        m_window->setMobileGallery(nullptr);
+        delete m_gallery.data();
+    }
+    m_gallery = nullptr;
 
     if (m_provider) {
         disconnect(m_provider, nullptr, this, nullptr);
@@ -155,6 +162,13 @@ void KisMobileUiManager::uninstall()
 bool KisMobileUiManager::isInstalled() const
 {
     return m_installed;
+}
+
+bool KisMobileUiManager::openNewCanvas(KisMainWindow *window)
+{
+    if (window != m_window || !m_gallery) return false;
+    m_gallery->openNewCanvas();
+    return true;
 }
 
 KisMobileChromeHost *KisMobileUiManager::chromeHost() const
@@ -231,6 +245,15 @@ void KisMobileUiManager::rememberAndHide(QWidget *widget)
 
 bool KisMobileUiManager::eventFilter(QObject *watched, QEvent *event)
 {
+    if (m_installed && m_chromeHost && m_chromeHost->sheetVisible() && event->type() == QEvent::KeyPress) {
+        const int key = static_cast<QKeyEvent *>(event)->key();
+        if (key == Qt::Key_Back || key == Qt::Key_Escape) {
+            if (!QApplication::activeModalWidget() && !QApplication::activePopupWidget()) {
+                m_chromeHost->hideSheet();
+                return true;
+            }
+        }
+    }
     if (!m_installed || event->type() != QEvent::Show) {
         return QObject::eventFilter(watched, event);
     }
@@ -369,7 +392,7 @@ void KisMobileUiManager::slotOpenToolsSheet()
 void KisMobileUiManager::slotOpenBrushSheet()
 {
     if (!m_brushSheet) {
-        m_brushSheet = new KisMobileBrushSheet();
+        m_brushSheet = new KisMobileBrushSheet(m_window->viewManager());
         m_brushSheet->setResourceProvider(m_provider);
         m_brushSheet->setPaintOpBox(m_window->viewManager()->paintOpBox());
         connect(m_brushSheet, &KisMobileBrushSheet::finished,
@@ -384,6 +407,13 @@ void KisMobileUiManager::slotOpenColorSheet()
     if (!m_colorSheet) {
         m_colorSheet = new KisMobileColorSheet();
         m_colorSheet->setResourceProvider(m_provider);
+        connect(m_colorSheet, &KisMobileColorSheet::eyedropperRequested, this, [this] {
+            KisViewManager *view = m_window->viewManager();
+            if (QAction *action = view->actionCollection()->action(QStringLiteral("KritaSelected/KisToolColorSampler"))) {
+                m_chromeHost->hideSheet();
+                action->trigger();
+            }
+        });
     }
     m_colorSheet->aboutToShow();
     openSheet(m_colorSheet, i18n("Color"));
@@ -396,6 +426,7 @@ void KisMobileUiManager::slotOpenLayersSheet()
         KisViewManager *viewManager = m_window->viewManager();
         m_layersSheet->setViewManager(viewManager);
         m_layersSheet->setCanvas(viewManager->canvasBase());
+        connect(m_layersSheet, &KisMobileLayersSheet::dismissRequested, m_chromeHost, &KisMobileChromeHost::hideSheet);
     }
     m_layersSheet->aboutToShow();
     openSheet(m_layersSheet, i18n("Layers"));
@@ -445,9 +476,17 @@ void KisMobileUiManager::wireChrome()
     if (QAction *redo = findAction("edit_redo")) {
         topBar->redoButton()->setDefaultAction(redo);
     }
-    if (QAction *canvasOnly = findAction("view_show_canvas_only")) {
-        topBar->canvasOnlyButton()->setDefaultAction(canvasOnly);
-    }
+    auto bindTool = [&](QToolButton *button, const char *id) {
+        if (QAction *action = findAction(QLatin1String(id))) {
+            button->setDefaultAction(action);
+        } else {
+            button->hide();
+        }
+    };
+    bindTool(topBar->selectButton(), "KisToolSelectRectangular");
+    bindTool(topBar->panButton(), "PanTool");
+    bindTool(topBar->rulerButton(), "KisAssistantTool");
+    bindTool(topBar->referenceButton(), "ToolReferenceImages");
     if (QAction *eraser = findAction("eraser_preset_action")) {
         QToolButton *button = bottomBar->eraserButton();
         button->setDefaultAction(eraser);
@@ -466,15 +505,18 @@ void KisMobileUiManager::wireChrome()
             this, &KisMobileUiManager::slotOpenLayersSheet);
     connect(bottomBar->colorSwatch(), &QAbstractButton::clicked,
             this, &KisMobileUiManager::slotOpenColorSheet);
-    connect(bottomBar->slidersButton(), &QAbstractButton::clicked,
-            this, &KisMobileUiManager::slotToggleSliderStrip);
+    connect(bottomBar->saveButton(), &QAbstractButton::clicked, this, [this]() {
+        if (m_gallery && m_window && m_window->activeView()) {
+            m_gallery->saveArtwork(m_window->activeView()->document());
+        }
+    });
+    connect(bottomBar->galleryButton(), &QAbstractButton::clicked,
+            m_window, &KisMainWindow::returnToMobileGallery);
 
     connect(bottomBar->brushSizeSlider(), &KisMobileSliderRow::valueChanged,
             this, &KisMobileUiManager::slotBrushSizeChanged);
     connect(bottomBar->brushOpacitySlider(), &KisMobileSliderRow::valueChanged,
             this, &KisMobileUiManager::slotBrushOpacityChanged);
-    connect(bottomBar->brushFlowSlider(), &KisMobileSliderRow::valueChanged,
-            this, &KisMobileUiManager::slotBrushFlowChanged);
 }
 
 /******************************************************************/
@@ -520,7 +562,6 @@ void KisMobileUiManager::slotViewChanged()
     }
 
     slotUpdateBrushSliders();
-    slotUpdateTitle();
 }
 
 void KisMobileUiManager::slotUpdateBrushSliders()
@@ -533,7 +574,6 @@ void KisMobileUiManager::slotUpdateBrushSliders()
     bottomBar->brushSizeSlider()->setRange(1.0, qMax<qreal>(1000.0, size * 1.5));
     bottomBar->brushSizeSlider()->setValue(size);
     bottomBar->brushOpacitySlider()->setValue(m_provider->opacity() * 100.0);
-    bottomBar->brushFlowSlider()->setValue(m_provider->flow() * 100.0);
 
     bottomBar->colorSwatch()->setColor(m_provider->fgColor().toQColor());
 }
@@ -549,34 +589,5 @@ void KisMobileUiManager::slotBrushOpacityChanged(qreal value)
 {
     if (m_provider) {
         m_provider->setOpacity(value / 100.0);
-    }
-}
-
-void KisMobileUiManager::slotBrushFlowChanged(qreal value)
-{
-    if (m_provider) {
-        m_provider->setFlow(value / 100.0);
-    }
-}
-
-void KisMobileUiManager::slotToggleSliderStrip()
-{
-    if (!m_chromeHost) return;
-
-    KisMobileBottomBar *bottomBar = m_chromeHost->bottomBar();
-    const bool visible = !bottomBar->sliderStripVisible();
-    bottomBar->setSliderStripVisible(visible);
-
-    if (visible) {
-        slotUpdateBrushSliders();
-    }
-
-    m_chromeHost->relayout();
-}
-
-void KisMobileUiManager::slotUpdateTitle()
-{
-    if (m_chromeHost && m_window) {
-        m_chromeHost->topBar()->setDocumentTitle(m_window->windowTitle());
     }
 }

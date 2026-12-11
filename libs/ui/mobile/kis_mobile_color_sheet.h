@@ -16,11 +16,6 @@ class KisCanvasResourceProvider;
 class KisMobileColorPicker;
 class KoColor;
 
-/**
- * Bottom sheet with a smartphone friendly color picker:
- * saturation/value square, hue bar, opacity bar and a color history row.
- * Connected to the canvas resource provider's foreground color.
- */
 class KisMobileColorSheet : public QWidget
 {
     Q_OBJECT
@@ -28,6 +23,9 @@ public:
     explicit KisMobileColorSheet(QWidget *parent = nullptr);
 
     void setResourceProvider(KisCanvasResourceProvider *provider);
+
+Q_SIGNALS:
+    void eyedropperRequested();
 
 public Q_SLOTS:
     void aboutToShow();

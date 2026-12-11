@@ -1,43 +1,37 @@
-/* This file is part of the KDE project
-   SPDX-FileCopyrightText: 2012 Boudewijn Rempt <boud@valdyas.org>
-
-   SPDX-License-Identifier: LGPL-2.0-or-later
-*/
+/*
+ * SPDX-FileCopyrightText: 2012 Boudewijn Rempt <boud@valdyas.org>
+ * SPDX-License-Identifier: LGPL-2.0-or-later
+ */
 #ifndef KISAUTOSAVERECOVERYDIALOG_H
 #define KISAUTOSAVERECOVERYDIALOG_H
 
-#include <KoDialog.h>
+#include <QDialog>
 #include <QStringList>
-#include <QModelIndex>
 
-class QListView;
+class QListWidget;
+class QPushButton;
 
-Q_DECLARE_METATYPE(QModelIndex)
-
-class KisAutoSaveRecoveryDialog : public KoDialog
+class KisAutoSaveRecoveryDialog : public QDialog
 {
     Q_OBJECT
 public:
+    explicit KisAutoSaveRecoveryDialog(const QStringList &filenames, QWidget *parent = nullptr);
 
-    explicit KisAutoSaveRecoveryDialog(const QStringList &filenames, QWidget *parent = 0);
-    ~KisAutoSaveRecoveryDialog() override;
-    QStringList recoverableFiles();
+    QStringList recoverableFiles() const;
     bool discardAllConfirmed() const { return m_discardAllConfirmed; }
     static QString autoSaveLocation();
-
-public Q_SLOTS:
-
-    void toggleFileItem(bool toggle);
-    void slotDeleteAll();
+#ifdef Q_OS_ANDROID
+    static QString legacyAndroidAutoSaveLocation();
+#endif
 
 private:
+    void discardAll();
+    void loadVisiblePreviews();
 
-    QListView *m_listView;
+    QListWidget *m_files;
+    QPushButton *m_recover;
     bool m_discardAllConfirmed = false;
-
-    class FileItemModel;
-    FileItemModel *m_model;
+    int m_previewJobs = 0;
 };
 
-
-#endif // KISAUTOSAVERECOVERYDIALOG_H
+#endif

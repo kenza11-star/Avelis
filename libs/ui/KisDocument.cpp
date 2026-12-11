@@ -1989,6 +1989,13 @@ bool KisDocument::openPath(const QString &_path, OpenFlags flags)
     if (!fileBatchMode()) {
         QString file = path;
         QString asf = generateAutoSaveFileName(file);
+#ifdef Q_OS_ANDROID
+        if (!QFile::exists(asf) && file.startsWith(QLatin1String("content://"))) {
+            const QDir legacy(KisAutoSaveRecoveryDialog::legacyAndroidAutoSaveLocation());
+            const QString oldAutosave = legacy.filePath(QFileInfo(asf).fileName());
+            if (QFile::exists(oldAutosave)) asf = oldAutosave;
+        }
+#endif
         if (QFile::exists(asf)) {
             KisApplication *kisApp = static_cast<KisApplication*>(qApp);
             kisApp->hideSplashScreen();
@@ -2017,7 +2024,7 @@ bool KisDocument::openPath(const QString &_path, OpenFlags flags)
     bool ret = openPathInternal(path);
 
     if (ret) {
-        d->recoveredAutosavePath = flags & RecoveryFile ? QFileInfo(path).absoluteFilePath() : QString();
+        d->recoveredAutosavePath = (autosaveOpened || (flags & RecoveryFile)) ? QFileInfo(path).absoluteFilePath() : QString();
     }
 
     if (autosaveOpened || flags & RecoveryFile) {

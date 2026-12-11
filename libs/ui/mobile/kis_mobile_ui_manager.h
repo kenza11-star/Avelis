@@ -20,6 +20,7 @@ class KisMainWindow;
 class KisMobileBrushSheet;
 class KisMobileChromeHost;
 class KisMobileColorSheet;
+class KisMobileGallery;
 class KisMobileLayersSheet;
 class KisMobileMoreSheet;
 class KisMobileToolsSheet;
@@ -46,8 +47,9 @@ public:
     static bool shouldUseMobileUi();
 
     void install(KisMainWindow *window);
-    void uninstall();
+    void uninstall(KisMainWindow *closingWindow = nullptr);
     bool isInstalled() const;
+    bool openNewCanvas(KisMainWindow *window);
 
     KisMobileChromeHost *chromeHost() const;
 
@@ -65,9 +67,6 @@ private Q_SLOTS:
     void slotUpdateBrushSliders();
     void slotBrushSizeChanged(qreal value);
     void slotBrushOpacityChanged(qreal value);
-    void slotBrushFlowChanged(qreal value);
-    void slotToggleSliderStrip();
-    void slotUpdateTitle();
     void slotRehideDesktopChrome();
 
 protected:
@@ -92,6 +91,7 @@ private:
 private:
     QPointer<KisMainWindow> m_window;
     KisMobileChromeHost *m_chromeHost {nullptr};
+    QPointer<KisMobileGallery> m_gallery;
 
     QPointer<KisMobileToolsSheet> m_toolsSheet;
     QPointer<KisMobileBrushSheet> m_brushSheet;

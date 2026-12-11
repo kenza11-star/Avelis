@@ -37,9 +37,9 @@ namespace
     QPalette mobileDarkPalette()
     {
         QPalette palette;
-        const QColor background(26, 26, 31);
-        const QColor base(34, 34, 40);
-        const QColor alt(42, 42, 49);
+        const QColor background(30, 32, 34);
+        const QColor base(36, 38, 40);
+        const QColor alt(44, 46, 48);
         palette.setColor(QPalette::Window, background);
         palette.setColor(QPalette::WindowText, KisMobileStyle::textColor());
         palette.setColor(QPalette::Base, base);
@@ -64,9 +64,9 @@ namespace KisMobileStyle
 {
 
 QColor barBackgroundColor()      { return QColor(30, 30, 34, 230); }
-QColor sheetBackgroundColor()    { return QColor(38, 38, 44, 250); }
+QColor sheetBackgroundColor()    { return QColor(38, 40, 42, 255); }
 QColor scrimColor()              { return QColor(0, 0, 0, 110); }
-QColor accentColor()             { return QColor(0, 162, 255); }
+QColor accentColor()             { return QColor(34, 118, 191); }
 QColor textColor()               { return QColor(236, 236, 236); }
 QColor dimTextColor()            { return QColor(158, 158, 166); }
 QColor separatorColor()          { return QColor(255, 255, 255, 32); }
@@ -91,7 +91,7 @@ QString rootStyleSheet()
         "QToolButton {"
         "   background-color: %3;"
         "   border: none;"
-        "   border-radius: 12px;"
+        "   border-radius: 5px;"
         "   padding: 4px;"
         "}"
         "QToolButton:hover {"

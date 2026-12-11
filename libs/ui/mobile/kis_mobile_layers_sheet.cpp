@@ -30,8 +30,10 @@
 
 #include <KoColorSpace.h>
 #include <KoID.h>
+#include <kactioncollection.h>
 #include <kis_base_node.h>
 #include <kis_icon.h>
+#include <kis_layer_properties_icons.h>
 #include <klocalizedstring.h>
 
 #include "KisDocument.h"
@@ -53,24 +55,17 @@
 namespace
 {
     const int layerRowHeight = 58;
-    const int thumbnailSize = 46;
-    const int propertyIconSize = 28;
-    const int propertyIconSpacing = 34;
+    const int thumbnailSize = 42;
 
-    QRect propertyRectForRow(const QRect &rowRect, int propertyCount, int index)
+    QRect visibilityRect(const QRect &row)
     {
-        const int x = rowRect.right() - 8 - propertyIconSpacing * (propertyCount - index);
-        return QRect(x, rowRect.top() + (rowRect.height() - propertyIconSize) / 2,
-                     propertyIconSize, propertyIconSize);
+        return QRect(row.right() - 45, row.center().y() - 22, 44, 44);
     }
 
-    int propertyIndexAtPos(const QRect &rowRect, const QList<KisBaseNode::Property> &properties, const QPoint &pos)
+    int visibleProperty(const KisBaseNode::PropertyList &properties)
     {
         for (int i = 0; i < properties.size(); ++i) {
-            if (!properties[i].isMutable) continue;
-            if (propertyRectForRow(rowRect, properties.size(), i).adjusted(-4, -4, 4, 4).contains(pos)) {
-                return i;
-            }
+            if (properties[i].id == KisLayerPropertiesIcons::visible.id()) return i;
         }
         return -1;
     }
@@ -105,65 +100,39 @@ public:
         const bool grayed = index.data(KisNodeModel::ShouldGrayOutRole).toBool();
         const QRectF rowRect = QRectF(option.rect).adjusted(2, 2, -2, -2);
 
-        painter->setPen(Qt::NoPen);
-        if (active) {
-            painter->setBrush(QColor(0, 162, 255, 72));
-        } else if (option.state & QStyle::State_MouseOver) {
-            painter->setBrush(QColor(255, 255, 255, 18));
-        } else {
-            painter->setBrush(Qt::NoBrush);
-        }
-        painter->drawRoundedRect(rowRect, 10, 10);
-
-        // thumbnail
-        const QRect thumbRect(option.rect.left() + 8, option.rect.top() + (option.rect.height() - thumbnailSize) / 2,
+        painter->fillRect(option.rect, option.palette.color(active ? QPalette::Highlight : QPalette::Base));
+        const QRect thumbRect(option.rect.left() + 8, option.rect.center().y() - thumbnailSize / 2,
                               thumbnailSize, thumbnailSize);
-        painter->setPen(QPen(KisMobileStyle::separatorColor(), 1.0));
-        painter->setBrush(QColor(20, 20, 24, 210));
-        painter->drawRoundedRect(QRectF(thumbRect).adjusted(0, 0, -1, -1), 6, 6);
-
+        painter->fillRect(thumbRect, option.palette.color(QPalette::Window));
+        painter->setPen(option.palette.color(QPalette::Mid));
+        painter->drawRect(thumbRect.adjusted(0, 0, -1, -1));
         const QImage thumbnail = index.data(int(KisNodeModel::BeginThumbnailRole) + thumbnailSize + 8).value<QImage>();
         if (!thumbnail.isNull()) {
-            const QImage scaled = thumbnail.scaled(thumbRect.size() - QSize(4, 4),
-                                                   Qt::KeepAspectRatio, Qt::SmoothTransformation);
-            painter->drawImage(thumbRect.x() + (thumbRect.width() - scaled.width()) / 2,
-                               thumbRect.y() + (thumbRect.height() - scaled.height()) / 2,
-                               scaled);
+            const QSize size = thumbnail.size().scaled(thumbRect.size(), Qt::KeepAspectRatio);
+            const QRect contained(thumbRect.center() - QPoint(size.width() / 2, size.height() / 2), size);
+            painter->drawImage(contained, thumbnail);
         }
 
-        // name
-        const QList<KisBaseNode::Property> properties =
-                index.data(KisNodeModel::PropertiesRole).value<KisBaseNode::PropertyList>();
-
-        int nameWidth = option.rect.width() - (thumbRect.right() - option.rect.left()) - 16;
-        nameWidth -= propertyIconSpacing * properties.size();
-        const QRect nameRect(thumbRect.right() + 8, option.rect.top(),
-                             qMax(40, nameWidth), option.rect.height());
-
-        QFont nameFont = option.font;
-        nameFont.setBold(active);
-        nameFont.setPixelSize(13);
-        painter->setFont(nameFont);
-        painter->setPen(grayed ? KisMobileStyle::dimTextColor() : KisMobileStyle::textColor());
-
-        const QString name = painter->fontMetrics()
-                .elidedText(index.data(Qt::DisplayRole).toString(), Qt::ElideMiddle, nameRect.width());
-        painter->drawText(nameRect, Qt::AlignVCenter | Qt::AlignLeft, name);
-
-        // mutable property icons (visibility, lock, ...)
-        for (int i = 0; i < properties.size(); ++i) {
-            const QRect rect = propertyRectForRow(option.rect, properties.size(), i);
-            if (!properties[i].isMutable) continue;
-
-            const QIcon icon = properties[i].state.toBool() ? properties[i].onIcon : properties[i].offIcon;
-            const QPixmap pixmap = icon.pixmap(propertyIconSize, propertyIconSize);
-            if (grayed) {
-                painter->setOpacity(0.4);
-            }
-            painter->drawPixmap(rect.topLeft(), pixmap);
-            painter->setOpacity(1.0);
+        const QRect eye = visibilityRect(option.rect);
+        const QRect name(thumbRect.right() + 8, option.rect.top(), qMax(0, eye.left() - thumbRect.right() - 12),
+                         option.rect.height());
+        QFont font = option.font;
+        font.setBold(active);
+        painter->setFont(font);
+        painter->setPen(option.palette.color(active ? QPalette::HighlightedText : QPalette::Text));
+        if (grayed) painter->setOpacity(0.65);
+        painter->drawText(name, Qt::AlignVCenter | Qt::AlignLeading,
+             painter->fontMetrics().elidedText(index.data(Qt::DisplayRole).toString(), Qt::ElideMiddle, name.width()));
+        const auto properties = index.data(KisNodeModel::PropertiesRole).value<KisBaseNode::PropertyList>();
+        const int visible = visibleProperty(properties);
+        if (visible >= 0) {
+            const auto &property = properties[visible];
+            const QIcon icon = property.state.toBool() ? property.onIcon : property.offIcon;
+            icon.paint(painter, eye.adjusted(11, 11, -11, -11));
         }
-
+        painter->setOpacity(1);
+        painter->setPen(option.palette.color(QPalette::Mid));
+        painter->drawLine(rowRect.bottomLeft(), rowRect.bottomRight());
         painter->restore();
     }
 
@@ -182,7 +151,7 @@ public:
         KisBaseNode::PropertyList properties =
                 index.data(KisNodeModel::PropertiesRole).value<KisBaseNode::PropertyList>();
 
-        const int propertyIndex = propertyIndexAtPos(option.rect, properties, mouseEvent->pos());
+        const int propertyIndex = visibilityRect(option.rect).contains(mouseEvent->pos()) ? visibleProperty(properties) : -1;
         if (propertyIndex < 0) {
             return false;
         }
@@ -220,6 +189,7 @@ KisMobileLayersSheet::KisMobileLayersSheet(QWidget *parent)
     compositeLabel->setStyleSheet(QStringLiteral("color: rgba(158, 158, 166, 255);"));
 
     m_compositeOpCombo = new KisCompositeOpComboBox(compositeRow);
+    m_compositeOpCombo->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
 
     compositeLayout->addWidget(compositeLabel);
     compositeLayout->addWidget(m_compositeOpCombo, 1);
@@ -231,11 +201,10 @@ KisMobileLayersSheet::KisMobileLayersSheet(QWidget *parent)
 
     QToolButton *addButton = addSmallButton(buttonsLayout, "document-new", i18n("Add Layer"));
     QToolButton *duplicateButton = addSmallButton(buttonsLayout, "duplicatelayer", i18n("Duplicate Layer"));
-    QToolButton *deleteButton = addSmallButton(buttonsLayout, "deletelayer", i18n("Delete Layer"));
-    QToolButton *upButton = addSmallButton(buttonsLayout, "arrowup", i18n("Move Layer Up"));
-    QToolButton *downButton = addSmallButton(buttonsLayout, "arrowdown", i18n("Move Layer Down"));
-    QToolButton *mergeButton = addSmallButton(buttonsLayout, "merge-layer-below", i18n("Merge with Layer Below"));
-    QToolButton *renameButton = addSmallButton(buttonsLayout, "document-edit", i18n("Rename Layer"));
+    QToolButton *upButton = addSmallButton(buttonsLayout, "arrowup", i18n("Move layer up"));
+    QToolButton *downButton = addSmallButton(buttonsLayout, "arrowdown", i18n("Move layer down"));
+    buttonsLayout->addStretch(1);
+    QToolButton *moreButton = addSmallButton(buttonsLayout, "application-menu", i18n("Layer actions"));
 
     m_treeView = new QTreeView(this);
     m_treeView->setHeaderHidden(true);
@@ -258,8 +227,8 @@ KisMobileLayersSheet::KisMobileLayersSheet(QWidget *parent)
 
     layout->addWidget(m_opacitySlider);
     layout->addWidget(compositeRow);
-    layout->addWidget(buttonsRow);
     layout->addWidget(m_treeView, 1);
+    layout->addWidget(buttonsRow);
 
     setStyleSheet(KisMobileStyle::rootStyleSheet());
 
@@ -298,10 +267,6 @@ KisMobileLayersSheet::KisMobileLayersSheet(QWidget *parent)
         KisAction *action = m_viewManager ? m_viewManager->actionManager()->actionByName("duplicatelayer") : nullptr;
         if (action) action->trigger();
     });
-    connect(deleteButton, &QAbstractButton::clicked, this, [this]() {
-        KisAction *action = m_viewManager ? m_viewManager->actionManager()->actionByName("remove_layer") : nullptr;
-        if (action) action->trigger();
-    });
     connect(upButton, &QAbstractButton::clicked, this, [this]() {
         KisAction *action = m_viewManager ? m_viewManager->actionManager()->actionByName("move_layer_up") : nullptr;
         if (action) action->trigger();
@@ -310,11 +275,26 @@ KisMobileLayersSheet::KisMobileLayersSheet(QWidget *parent)
         KisAction *action = m_viewManager ? m_viewManager->actionManager()->actionByName("move_layer_down") : nullptr;
         if (action) action->trigger();
     });
-    connect(mergeButton, &QAbstractButton::clicked, this, [this]() {
-        KisAction *action = m_viewManager ? m_viewManager->actionManager()->actionByName("merge_layer") : nullptr;
-        if (action) action->trigger();
+    connect(moreButton, &QAbstractButton::clicked, this, [this, moreButton] {
+        if (!m_viewManager) return;
+        QMenu menu(this);
+        menu.addAction(i18n("Rename layer"), this, &KisMobileLayersSheet::slotRenameLayer);
+        const QStringList actions {
+            QStringLiteral("toggle_layer_lock"), QStringLiteral("toggle_layer_alpha_lock"),
+            QStringLiteral("toggle_layer_inherit_alpha"), QStringLiteral("create_quick_clipping_group"),
+            QStringLiteral("merge_layer"), QStringLiteral("import_layer_as_paint_layer"),
+            QStringLiteral("remove_layer")};
+        for (const QString &id : actions) {
+            if (QAction *action = m_viewManager->actionManager()->actionByName(id)) menu.addAction(action);
+        }
+        if (QAction *transform = m_viewManager->actionCollection()->action(QStringLiteral("KisToolTransform"))) {
+            menu.addAction(i18n("Transform layer"), this, [this, transform] {
+                Q_EMIT dismissRequested();
+                transform->trigger();
+            });
+        }
+        menu.exec(moreButton->mapToGlobal(QPoint(0, 0)));
     });
-    connect(renameButton, &QAbstractButton::clicked, this, &KisMobileLayersSheet::slotRenameLayer);
 }
 
 KisMobileLayersSheet::~KisMobileLayersSheet()
@@ -331,6 +311,7 @@ QToolButton *KisMobileLayersSheet::addSmallButton(QLayout *layout, const QString
                                                            KisMobileStyle::smallButtonSize,
                                                            KisMobileStyle::smallIconSize);
     button->setIcon(KisIconUtils::loadIcon(iconName));
+    button->setAccessibleName(toolTip);
     layout->addWidget(button);
     return button;
 }

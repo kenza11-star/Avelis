@@ -1159,20 +1159,19 @@ void KisApplication::checkAutosaveFiles()
 {
     if (d->batchRun) return;
 
-    QDir dir = KisAutoSaveRecoveryDialog::autoSaveLocation();
-
-    // Check for autosave files from a previous run. There can be several, and
-    // we want to offer a restore for every one. Including a nice thumbnail!
-
-    // Hidden autosave files
-    QStringList filters = QStringList() << QString(".krita-*-*-autosave.kra");
-
-    // all autosave files for our application
-    QStringList autosaveFiles = dir.entryList(filters, QDir::Files | QDir::Hidden);
-
-    // Visible autosave files
-    filters = QStringList() << QString("krita-*-*-autosave.kra");
-    autosaveFiles += dir.entryList(filters, QDir::Files);
+    QStringList paths {KisAutoSaveRecoveryDialog::autoSaveLocation()};
+#ifdef Q_OS_ANDROID
+    paths.append(KisAutoSaveRecoveryDialog::legacyAndroidAutoSaveLocation());
+#endif
+    const QStringList filters {QStringLiteral("krita-*-*-autosave.kra"),
+                               QStringLiteral(".krita-*-*-autosave.kra")};
+    QStringList autosaveFiles;
+    for (const QString &path : paths) {
+        const QFileInfoList files = QDir(path).entryInfoList(filters, QDir::Files | QDir::Hidden,
+                                                           QDir::Time);
+        for (const QFileInfo &file : files) autosaveFiles.append(file.absoluteFilePath());
+    }
+    autosaveFiles.removeDuplicates();
 
     // Allow the user to make their selection
     if (autosaveFiles.size() > 0) {
@@ -1184,8 +1183,7 @@ void KisApplication::checkAutosaveFiles()
         QDialog::DialogCode result = (QDialog::DialogCode) d->autosaveDialog->exec();
 
         if (result == QDialog::Accepted && d->autosaveDialog->discardAllConfirmed()) {
-            Q_FOREACH (const QString &autosaveFile, autosaveFiles) {
-                const QString path = dir.absoluteFilePath(autosaveFile);
+            Q_FOREACH (const QString &path, autosaveFiles) {
                 if (!QFile::remove(path)) {
                     warnKrita << "Could not discard recovery file" << path;
                 }
@@ -1197,17 +1195,9 @@ void KisApplication::checkAutosaveFiles()
             autosaveFiles.clear();
         }
 
-        if (autosaveFiles.size() > 0) {
-            QList<QString> autosavePaths;
-            Q_FOREACH (const QString &autoSaveFile, autosaveFiles) {
-                const QString path = dir.absolutePath() + QLatin1Char('/') + autoSaveFile;
-                autosavePaths << path;
-            }
-            if (d->mainWindow) {
-                Q_FOREACH (const QString &path, autosavePaths) {
-                    KisMainWindow::OpenFlags flags = d->batchRun ? KisMainWindow::BatchMode : KisMainWindow::None;
-                    d->mainWindow->openDocument(path, flags | KisMainWindow::RecoveryFile);
-                }
+        if (d->mainWindow) {
+            Q_FOREACH (const QString &path, autosaveFiles) {
+                d->mainWindow->openDocument(path, KisMainWindow::RecoveryFile);
             }
         }
         // cleanup

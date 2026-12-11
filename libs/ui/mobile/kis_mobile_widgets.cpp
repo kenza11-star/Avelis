@@ -57,6 +57,9 @@ KisMobileSheet::KisMobileSheet(const QString &title, QWidget *parent)
                                                      i18n("Close"),
                                                      KisMobileStyle::smallButtonSize,
                                                      KisMobileStyle::smallIconSize);
+    m_closeButton->setAccessibleName(i18n("Close panel"));
+    m_closeButton->setText(QStringLiteral("×"));
+    m_closeButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
 
     headerLayout->addWidget(m_titleLabel, 1);
     headerLayout->addWidget(m_closeButton, 0, Qt::AlignVCenter);
@@ -314,6 +317,32 @@ qreal KisMobileSliderRow::value() const
 void KisMobileSliderRow::setTitle(const QString &title)
 {
     m_titleLabel->setText(title);
+}
+
+void KisMobileSliderRow::showStepButtons()
+{
+    auto *row = qobject_cast<QHBoxLayout *>(layout());
+    row->setContentsMargins(6, 0, 6, 0);
+    row->setSpacing(4);
+    m_titleLabel->setFixedWidth(56);
+    m_valueLabel->setFixedWidth(34);
+    auto addStep = [this, row](const QString &text, const QString &name, int delta, int index) {
+        auto *button = new QToolButton(this);
+        button->setText(text);
+        button->setAccessibleName(i18nc("Brush slider adjustment and setting name", "%1 %2", name, m_titleLabel->text()));
+        button->setFixedSize(44, 44);
+        row->insertWidget(index, button);
+        connect(button, &QToolButton::clicked, this, [this, delta]() {
+            const qreal current = value();
+            const qreal next = qBound(m_minimum, qRound(current) + qreal(delta), m_maximum);
+            if (!qFuzzyCompare(next, current)) {
+                setValue(next);
+                Q_EMIT valueChanged(next);
+            }
+        });
+    };
+    addStep(QStringLiteral("−"), i18n("Decrease"), -1, 2);
+    addStep(QStringLiteral("+"), i18n("Increase"), 1, row->count());
 }
 
 void KisMobileSliderRow::slotSliderMoved(int position)

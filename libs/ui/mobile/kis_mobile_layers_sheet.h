@@ -45,6 +45,9 @@ public:
 public Q_SLOTS:
     void aboutToShow();
 
+Q_SIGNALS:
+    void dismissRequested();
+
 protected:
     void hideEvent(QHideEvent *event) override;
 

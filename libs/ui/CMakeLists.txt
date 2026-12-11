@@ -155,6 +155,9 @@ set(kritaui_LIB_SRCS
     mobile/kis_mobile_style.cpp
     mobile/kis_mobile_widgets.cpp
     mobile/kis_mobile_bars.cpp
+    mobile/kis_mobile_artwork.cpp
+    mobile/kis_mobile_gallery.cpp
+    mobile/kis_mobile_canvas_dialog.cpp
     mobile/kis_mobile_sheets.cpp
     mobile/kis_mobile_color_sheet.cpp
     mobile/kis_mobile_brush_sheet.cpp

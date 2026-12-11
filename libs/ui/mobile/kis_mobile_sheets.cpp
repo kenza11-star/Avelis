@@ -12,6 +12,9 @@
 #include <QAction>
 #include <QGridLayout>
 #include <QLabel>
+#include <QLineEdit>
+#include <QPushButton>
+#include <QSizePolicy>
 #include <QMenu>
 #include <QMenuBar>
 #include <QToolButton>
@@ -43,7 +46,8 @@ namespace
     QToolButton *makeTouchGridButton(QWidget *parent, const QString &caption)
     {
         QToolButton *button = KisMobileStyle::createCaptionButton(parent, caption, caption, 84);
-        button->setMinimumWidth(84);
+        button->setMinimumWidth(64);
+        button->setAccessibleName(caption);
         button->setMinimumHeight(KisMobileStyle::buttonSize + 18);
         button->setMaximumHeight(KisMobileStyle::buttonSize + 30);
         button->setMaximumWidth(QWIDGETSIZE_MAX);
@@ -83,79 +87,71 @@ namespace
 KisMobileToolsSheet::KisMobileToolsSheet(KisViewManager *viewManager, QWidget *parent)
     : QWidget(parent)
 {
-    QVBoxLayout *layout = new QVBoxLayout(this);
+    auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
-    layout->setSpacing(0);
+    layout->setSpacing(4);
+    if (!viewManager) return;
 
-    KisMobileScrollArea *scroll = new KisMobileScrollArea(this);
-    QWidget *container = new QWidget(scroll);
-    QVBoxLayout *containerLayout = new QVBoxLayout(container);
-    containerLayout->setContentsMargins(12, 8, 12, 16);
-    containerLayout->setSpacing(0);
+    auto *search = new QLineEdit(this);
+    search->setPlaceholderText(i18n("Find a drawing tool"));
+    search->setAccessibleName(i18n("Find a drawing tool"));
+    search->setMinimumHeight(44);
+    layout->addWidget(search);
 
-    layout->addWidget(scroll);
+    auto *scroll = new KisMobileScrollArea(this);
+    auto *container = new QWidget;
+    auto *rows = new QVBoxLayout(container);
+    rows->setContentsMargins(0, 0, 0, 0);
+    rows->setSpacing(1);
     scroll->setWidget(container);
-
-    if (!viewManager) {
-        return;
-    }
+    layout->addWidget(scroll, 1);
 
     QList<KoToolFactoryBase *> factories = KoToolRegistry::instance()->values();
-    std::sort(factories.begin(), factories.end(),
+    std::stable_sort(factories.begin(), factories.end(),
               [](KoToolFactoryBase *a, KoToolFactoryBase *b) {
-                  if (a->section() != b->section()) {
-                      return a->section() < b->section();
-                  }
+                  if (a->section() != b->section()) return a->section() < b->section();
                   return a->priority() < b->priority();
-                });
-
-    const int columns = 3;
-    QString currentSection;
-    QGridLayout *grid = nullptr;
-    int row = 0;
-    int column = 0;
-
+              });
+    QList<QPair<QLabel *, QList<QPushButton *>>> groups;
+    QString section;
     for (KoToolFactoryBase *factory : factories) {
-        if (!factory) continue;
-
         QAction *action = viewManager->actionCollection()->action(factory->id());
         if (!action) continue;
-
-        const QString section = cleanText(factory->section());
-        if (section != currentSection || !grid) {
-            currentSection = section;
-            addSection(containerLayout, container,
-                       section.isEmpty() ? i18n("Tools") : section, &grid);
-            row = 0;
-            column = 0;
+        const QString name = cleanText(factory->section());
+        if (groups.isEmpty() || name != section) {
+            section = name;
+            auto *heading = makeSectionHeader(container, section.isEmpty() ? i18n("Tools") : section);
+            rows->addWidget(heading);
+            groups.append(qMakePair(heading, QList<QPushButton *>{}));
         }
-
         const QString caption = cleanText(action->text());
-        QToolButton *button = makeTouchGridButton(container, caption);
-        if (action->icon().isNull()) {
-            button->setIcon(KisIconUtils::loadIcon(factory->iconName()));
-        } else {
-            button->setIcon(action->icon());
-        }
-
-        connect(button, &QAbstractButton::clicked, this, [this, action]() {
-            action->trigger();
+        auto *tool = new QPushButton(caption, container);
+        tool->setAccessibleName(caption);
+        tool->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+        tool->setMinimumHeight(48);
+        tool->setStyleSheet(QStringLiteral("text-align: left; padding: 0 10px;"));
+        tool->setIcon(action->icon().isNull() ? KisIconUtils::loadIcon(factory->iconName()) : action->icon());
+        tool->setEnabled(action->isEnabled());
+        connect(action, &QAction::changed, tool, [tool, action]() { tool->setEnabled(action->isEnabled()); });
+        connect(tool, &QPushButton::clicked, this, [this, action]() {
             Q_EMIT finished();
+            action->trigger();
         });
-        button->setEnabled(action->isEnabled());
-        connect(action, &QAction::changed, button, [button, action]() {
-            button->setEnabled(action->isEnabled());
-        });
-
-        grid->addWidget(button, row, column);
-
-        if (++column == columns) {
-            column = 0;
-            ++row;
-        }
+        rows->addWidget(tool);
+        groups.last().second.append(tool);
     }
-
-    containerLayout->addStretch(1);
+    rows->addStretch(1);
+    connect(search, &QLineEdit::textChanged, this, [groups](const QString &query) {
+        for (const auto &group : groups) {
+            bool any = false;
+            for (QPushButton *tool : group.second) {
+                const bool match = tool->text().contains(query, Qt::CaseInsensitive);
+                tool->setVisible(match);
+                any |= match;
+            }
+            group.first->setVisible(any);
+        }
+    });
 }
 
 /******************************************************************/
@@ -195,6 +191,9 @@ KisMobileMoreSheet::KisMobileMoreSheet(KisViewManager *viewManager, QWidget *par
                         Q_EMIT hideUiRequested();
                         Q_EMIT finished();
                     });
+
+    addActionButton(quickGrid, 2, 1, "zoom_to_fit", i18n("Fit canvas"));
+    addActionButton(quickGrid, 2, 2, "reset_canvas_rotation", i18n("Reset rotation"));
 
     // every top-level menu of Krita stays reachable
     QGridLayout *menusGrid = nullptr;

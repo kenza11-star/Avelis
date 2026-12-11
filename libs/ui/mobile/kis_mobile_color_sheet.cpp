@@ -1,66 +1,52 @@
 /*
- *  SPDX-FileCopyrightText: 2025 KriTap contributors
- *
- *  SPDX-License-Identifier: GPL-2.0-or-later
+ * SPDX-License-Identifier: GPL-2.0-or-later
  */
-
 #include "kis_mobile_color_sheet.h"
 
-#include "kis_mobile_style.h"
-#include "kis_mobile_widgets.h"
-
+#include <QComboBox>
+#include <QConicalGradient>
+#include <QGridLayout>
+#include <QHeaderView>
 #include <QHBoxLayout>
 #include <QLabel>
-#include <QLinearGradient>
+#include <QLineEdit>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPushButton>
+#include <QResizeEvent>
+#include <QScroller>
+#include <QSignalBlocker>
+#include <QSpinBox>
+#include <QStyledItemDelegate>
+#include <QTabWidget>
+#include <QTableView>
 #include <QVBoxLayout>
+#include <QtMath>
 
+#include <KisPaletteModel.h>
+#include <KisResourceTypes.h>
+#include <KisTagFilterResourceProxyModel.h>
 #include <KoColor.h>
+#include <klocalizedstring.h>
+#include <kis_icon.h>
 
 #include "kis_canvas_resource_provider.h"
+#include "kis_mobile_widgets.h"
 
 namespace
 {
-    const int pickerHeight = 170;
-
-    void paintCheckerboard(QPainter &painter, const QRect &rect, int cellSize = 8)
-    {
-        painter.save();
-        painter.setClipRect(rect);
-        painter.fillRect(rect, QColor(255, 255, 255));
-        painter.setBrush(QColor(180, 180, 180));
-        painter.setPen(Qt::NoPen);
-        for (int y = rect.top(); y <= rect.bottom(); y += cellSize) {
-            for (int x = rect.left(); x <= rect.right(); x += cellSize) {
-                if (((x - rect.left()) / cellSize + (y - rect.top()) / cellSize) % 2 == 0) {
-                    painter.drawRect(QRect(x, y, cellSize, cellSize));
-                }
-            }
-        }
-        painter.restore();
-    }
-}
-
-/******************************************************************/
-/* Small internal widgets                                          */
-/******************************************************************/
-
-/**
- * Saturation/value square for a fixed hue.
- */
-class KisMobileSvSquare : public QWidget
+class ColorWheel final : public QWidget
 {
     Q_OBJECT
 public:
-    explicit KisMobileSvSquare(QWidget *parent = nullptr)
-        : QWidget(parent)
+    explicit ColorWheel(QWidget *parent) : QWidget(parent)
     {
-        setMinimumHeight(pickerHeight);
-        setAttribute(Qt::WA_AcceptTouchEvents, true);
+        setAccessibleName(i18n("Hue and saturation"));
+        setMinimumSize(102, 102);
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     }
 
-    void setHsv(qreal hue, qreal saturation, qreal value)
+    void setColor(qreal hue, qreal saturation, qreal value)
     {
         m_hue = hue;
         m_saturation = saturation;
@@ -69,506 +55,389 @@ public:
     }
 
 Q_SIGNALS:
-    void svChanged(qreal saturation, qreal value);
-    void commitRequested();
+    void selected(qreal hue, qreal saturation, qreal value, bool committed);
 
 protected:
-    void paintEvent(QPaintEvent *event) override
+    void paintEvent(QPaintEvent *) override
     {
-        Q_UNUSED(event);
-        QPainter painter(this);
-        painter.setRenderHint(QPainter::Antialiasing, true);
-
-        const QRectF area = QRectF(rect()).adjusted(1, 1, -1, -1);
-
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(QColor::fromHsvF(qBound<qreal>(0.0, m_hue, 1.0), 1.0, 1.0));
-        painter.drawRect(area);
-
-        QLinearGradient whiteGradient(area.topLeft(), area.topRight());
-        whiteGradient.setColorAt(0.0, QColor(255, 255, 255, 255));
-        whiteGradient.setColorAt(1.0, QColor(255, 255, 255, 0));
-        painter.setBrush(whiteGradient);
-        painter.drawRect(area);
-
-        QLinearGradient blackGradient(area.bottomLeft(), area.topLeft());
-        blackGradient.setColorAt(0.0, QColor(0, 0, 0, 255));
-        blackGradient.setColorAt(1.0, QColor(0, 0, 0, 0));
-        painter.setBrush(blackGradient);
-        painter.drawRect(area);
-
-        // marker
-        const QPointF marker(area.left() + m_saturation * area.width(),
-                              area.top() + (1.0 - m_value) * area.height());
-        painter.setBrush(Qt::NoBrush);
-        painter.setPen(QPen(QColor(255, 255, 255, 230), 2.5));
-        painter.drawEllipse(marker, 8, 8);
-        painter.setPen(QPen(QColor(0, 0, 0, 160), 1.5));
-        painter.drawEllipse(marker, 10, 10);
-    }
-
-    void mousePressEvent(QMouseEvent *event) override
-    {
-        updateFromPosition(event->pos());
-        event->accept();
-    }
-
-    void mouseMoveEvent(QMouseEvent *event) override
-    {
-        if (event->buttons() & Qt::LeftButton) {
-            updateFromPosition(event->pos());
-            event->accept();
-            return;
-        }
-        QWidget::mouseMoveEvent(event);
-    }
-
-    void mouseReleaseEvent(QMouseEvent *event) override
-    {
-        updateFromPosition(event->pos());
-        Q_EMIT commitRequested();
-        event->accept();
-    }
-
-private:
-    void updateFromPosition(const QPoint &pos)
-    {
-        const qreal s = qBound<qreal>(0.0, qreal(pos.x()) / qMax(1, width()), 1.0);
-        const qreal v = 1.0 - qBound<qreal>(0.0, qreal(pos.y()) / qMax(1, height()), 1.0);
-        m_saturation = s;
-        m_value = v;
-        update();
-        Q_EMIT svChanged(s, v);
-    }
-
-private:
-    qreal m_hue {0.0};
-    qreal m_saturation {0.0};
-    qreal m_value {1.0};
-};
-
-/**
- * Vertical-free rainbow hue bar.
- */
-class KisMobileHueBar : public QWidget
-{
-    Q_OBJECT
-public:
-    explicit KisMobileHueBar(QWidget *parent = nullptr)
-        : QWidget(parent)
-    {
-        setFixedHeight(28);
-        setAttribute(Qt::WA_AcceptTouchEvents, true);
-    }
-
-    void setHue(qreal hue)
-    {
-        m_hue = hue;
-        update();
-    }
-
-Q_SIGNALS:
-    void hueChanged(qreal hue);
-    void commitRequested();
-
-protected:
-    void paintEvent(QPaintEvent *event) override
-    {
-        Q_UNUSED(event);
-        QPainter painter(this);
-
-        const QRectF area = QRectF(rect()).adjusted(1, 1, -1, -1);
-
-        QLinearGradient gradient(area.topLeft(), area.topRight());
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        const QRectF ring = ringRect();
+        QConicalGradient gradient(ring.center(), 0);
         for (int i = 0; i <= 12; ++i) {
-            gradient.setColorAt(qreal(i) / 12.0, QColor::fromHsvF(qreal(i) / 12.0 * 0.999, 1.0, 1.0));
+            gradient.setColorAt(i / 12.0, QColor::fromHsvF((i % 12) / 12.0, 1, 1));
         }
-        painter.fillRect(area, gradient);
+        p.setPen(QPen(QBrush(gradient), 16));
+        p.setBrush(Qt::NoBrush);
+        p.drawEllipse(ring);
 
-        // marker
-        const qreal x = area.left() + qBound<qreal>(0.0, m_hue, 1.0) * area.width();
-        painter.setPen(QPen(QColor(255, 255, 255, 230), 2.5));
-        painter.setBrush(Qt::NoBrush);
-        painter.drawRoundedRect(QRectF(x - 4, area.top(), 8, area.height()), 3, 3);
+        const QRectF square = colorRect();
+        QLinearGradient saturation(square.topLeft(), square.topRight());
+        saturation.setColorAt(0, Qt::white);
+        saturation.setColorAt(1, QColor::fromHsvF(m_hue, 1, 1));
+        p.fillRect(square, saturation);
+        QLinearGradient shade(square.topLeft(), square.bottomLeft());
+        shade.setColorAt(0, QColor(0, 0, 0, 0));
+        shade.setColorAt(1, Qt::black);
+        p.fillRect(square, shade);
+
+        const qreal angle = m_hue * 2 * M_PI;
+        const QPointF huePoint = ring.center() + QPointF(qCos(angle), -qSin(angle)) * (ring.width() / 2);
+        const QPointF svPoint(square.left() + square.width() * m_saturation,
+                              square.top() + square.height() * (1 - m_value));
+        for (const QPointF &point : {huePoint, svPoint}) {
+            p.setPen(QPen(Qt::black, 4));
+            p.drawEllipse(point, 5, 5);
+            p.setPen(QPen(Qt::white, 2));
+            p.drawEllipse(point, 5, 5);
+        }
     }
 
     void mousePressEvent(QMouseEvent *event) override
     {
-        updateFromPosition(event->pos());
-        event->accept();
+        if (event->button() != Qt::LeftButton) return;
+        m_selectHue = !colorRect().contains(event->pos());
+        apply(event->localPos(), false);
     }
 
     void mouseMoveEvent(QMouseEvent *event) override
     {
-        if (event->buttons() & Qt::LeftButton) {
-            updateFromPosition(event->pos());
-            event->accept();
-            return;
-        }
-        QWidget::mouseMoveEvent(event);
+        if (event->buttons() & Qt::LeftButton) apply(event->localPos(), false);
     }
 
     void mouseReleaseEvent(QMouseEvent *event) override
     {
-        updateFromPosition(event->pos());
-        Q_EMIT commitRequested();
-        event->accept();
+        if (event->button() == Qt::LeftButton) apply(event->localPos(), true);
     }
 
 private:
-    void updateFromPosition(const QPoint &pos)
+    QRectF ringRect() const
     {
-        m_hue = qBound<qreal>(0.0, qreal(pos.x()) / qMax(1, width()), 1.0);
-        update();
-        Q_EMIT hueChanged(m_hue);
+        const qreal edge = qMax(1, qMin(qMin(width(), height()), 282) - 22);
+        return {(width() - edge) / 2, (height() - edge) / 2, edge, edge};
     }
 
-private:
-    qreal m_hue {0.0};
+    QRectF colorRect() const
+    {
+        const auto ring = ringRect();
+        const qreal edge = ring.width() * 0.59;
+        return {ring.center().x() - edge / 2, ring.center().y() - edge / 2, edge, edge};
+    }
+
+    void apply(const QPointF &point, bool committed)
+    {
+        if (m_selectHue) {
+            const QPointF relative = point - ringRect().center();
+            const qreal theta = qAtan2(-relative.y(), relative.x()) / (2 * M_PI);
+            m_hue = theta < 0 ? theta + 1 : theta;
+        } else {
+            const QRectF square = colorRect();
+            m_saturation = qBound(0.0, (point.x() - square.left()) / square.width(), 1.0);
+            m_value = qBound(0.0, 1 - (point.y() - square.top()) / square.height(), 1.0);
+        }
+        setColor(m_hue, m_saturation, m_value);
+        Q_EMIT selected(m_hue, m_saturation, m_value, committed);
+    }
+
+    bool m_selectHue = false;
+    qreal m_hue = 0;
+    qreal m_saturation = 0;
+    qreal m_value = 1;
 };
 
-/**
- * Horizontal alpha bar with checkerboard background.
- */
-class KisMobileAlphaBar : public QWidget
+class SwatchDelegate final : public QStyledItemDelegate
 {
-    Q_OBJECT
 public:
-    explicit KisMobileAlphaBar(QWidget *parent = nullptr)
-        : QWidget(parent)
+    using QStyledItemDelegate::QStyledItemDelegate;
+
+    void paint(QPainter *p, const QStyleOptionViewItem &option, const QModelIndex &index) const override
     {
-        setFixedHeight(28);
-        setAttribute(Qt::WA_AcceptTouchEvents, true);
-    }
-
-    void setAlpha(qreal alpha)
-    {
-        m_alpha = alpha;
-        update();
-    }
-
-    void setBaseColor(const QColor &color)
-    {
-        m_baseColor = color;
-        update();
-    }
-
-Q_SIGNALS:
-    void alphaChanged(qreal alpha);
-    void commitRequested();
-
-protected:
-    void paintEvent(QPaintEvent *event) override
-    {
-        Q_UNUSED(event);
-        QPainter painter(this);
-
-        const QRectF area = QRectF(rect()).adjusted(1, 1, -1, -1);
-        paintCheckerboard(painter, area.toRect());
-
-        QLinearGradient gradient(area.topLeft(), area.topRight());
-        QColor opaque = m_baseColor;
-        opaque.setAlpha(255);
-        QColor transparent = opaque;
-        transparent.setAlpha(0);
-        gradient.setColorAt(0.0, transparent);
-        gradient.setColorAt(1.0, opaque);
-        painter.fillRect(area, gradient);
-
-        const qreal x = area.left() + qBound<qreal>(0.0, m_alpha, 1.0) * area.width();
-        painter.setPen(QPen(QColor(255, 255, 255, 230), 2.5));
-        painter.setBrush(Qt::NoBrush);
-        painter.drawRoundedRect(QRectF(x - 4, area.top(), 8, area.height()), 3, 3);
-    }
-
-    void mousePressEvent(QMouseEvent *event) override
-    {
-        updateFromPosition(event->pos());
-        event->accept();
-    }
-
-    void mouseMoveEvent(QMouseEvent *event) override
-    {
-        if (event->buttons() & Qt::LeftButton) {
-            updateFromPosition(event->pos());
-            event->accept();
-            return;
+        if (index.data(KisPaletteModel::IsGroupNameRole).toBool()) {
+            QStyledItemDelegate::paint(p, option, index);
+        } else if (index.data(KisPaletteModel::CheckSlotRole).toBool()) {
+            p->fillRect(option.rect.adjusted(1, 1, -1, -1), index.data(Qt::BackgroundRole).value<QBrush>());
         }
-        QWidget::mouseMoveEvent(event);
     }
-
-    void mouseReleaseEvent(QMouseEvent *event) override
-    {
-        updateFromPosition(event->pos());
-        Q_EMIT commitRequested();
-        event->accept();
-    }
-
-private:
-    void updateFromPosition(const QPoint &pos)
-    {
-        m_alpha = qBound<qreal>(0.0, qreal(pos.x()) / qMax(1, width()), 1.0);
-        update();
-        Q_EMIT alphaChanged(m_alpha);
-    }
-
-private:
-    qreal m_alpha {1.0};
-    QColor m_baseColor {Qt::black};
 };
+}
 
-/**
- * Composition of the pickers above plus a color history row.
- */
 class KisMobileColorPicker : public QWidget
 {
     Q_OBJECT
 public:
-    explicit KisMobileColorPicker(QWidget *parent = nullptr)
-        : QWidget(parent)
+    explicit KisMobileColorPicker(QWidget *parent) : QWidget(parent)
     {
-        QVBoxLayout *layout = new QVBoxLayout(this);
+        auto *layout = new QVBoxLayout(this);
         layout->setContentsMargins(0, 0, 0, 0);
-        layout->setSpacing(8);
+        m_tabs = new QTabWidget(this);
+        m_tabs->setDocumentMode(true);
+        layout->addWidget(m_tabs);
 
-        m_svSquare = new KisMobileSvSquare(this);
-        m_hueBar = new KisMobileHueBar(this);
-        m_alphaBar = new KisMobileAlphaBar(this);
+        auto *wheelPage = new QWidget(m_tabs);
+        m_body = new QBoxLayout(QBoxLayout::TopToBottom, wheelPage);
+        m_body->setContentsMargins(0, 4, 0, 0);
+        m_body->setSpacing(4);
+        m_wheel = new ColorWheel(wheelPage);
+        m_body->addWidget(m_wheel, 1);
 
-        QWidget *previewRow = new QWidget(this);
-        QHBoxLayout *previewLayout = new QHBoxLayout(previewRow);
-        previewLayout->setContentsMargins(0, 0, 0, 0);
-        previewLayout->setSpacing(10);
+        auto *channels = new QWidget(wheelPage);
+        auto *controls = new QVBoxLayout(channels);
+        controls->setContentsMargins(0, 0, 0, 0);
+        controls->setSpacing(3);
+        auto *previews = new QHBoxLayout;
+        m_previous = new KisMobileColorSwatch(channels);
+        m_previous->setAccessibleName(i18n("Previous color"));
+        m_current = new KisMobileColorSwatch(channels);
+        m_current->setAccessibleName(i18n("Current color"));
+        m_hex = new QLineEdit(channels);
+        m_hex->setAccessibleName(i18n("Hexadecimal color"));
+        m_hex->setMaxLength(9);
+        previews->addWidget(m_previous);
+        previews->addWidget(m_current);
+        previews->addWidget(m_hex, 1);
+        controls->addLayout(previews);
 
-        m_previewSwatch = new KisMobileColorSwatch(previewRow);
-        m_previewSwatch->setFixedSize(38, 38);
-        m_valueLabel = new QLabel(previewRow);
-        m_valueLabel->setStyleSheet(QStringLiteral("color: rgba(158, 158, 166, 255);"));
+        auto *values = new QHBoxLayout;
+        m_mode = new QComboBox(channels);
+        m_mode->addItems({QStringLiteral("RGB"), QStringLiteral("HSV")});
+        m_mode->setAccessibleName(i18n("Color channel format"));
+        values->addWidget(m_mode);
+        for (int i = 0; i < 4; ++i) {
+            m_values[i] = new QSpinBox(channels);
+            m_values[i]->setButtonSymbols(QAbstractSpinBox::NoButtons);
+            m_values[i]->setMinimumWidth(34);
+            m_values[i]->setMinimumHeight(42);
+            values->addWidget(m_values[i], 1);
+            connect(m_values[i], qOverload<int>(&QSpinBox::valueChanged), this, [this] {
+                if (m_updating) return;
+                const int alpha = m_values[3]->value();
+                QColor color = m_mode->currentIndex() == 0
+                    ? QColor(m_values[0]->value(), m_values[1]->value(), m_values[2]->value(), alpha)
+                    : QColor::fromHsv(m_values[0]->value(), m_values[1]->value(), m_values[2]->value(), alpha);
+                setCurrentColor(color, true);
+            });
+        }
+        controls->addLayout(values);
 
-        previewLayout->addWidget(m_previewSwatch);
-        previewLayout->addWidget(m_valueLabel, 1);
+        auto *recent = new QHBoxLayout;
+        for (int i = 0; i < 5; ++i) {
+            auto *swatch = new KisMobileColorSwatch(channels);
+            swatch->setAccessibleName(i18n("Recent color %1", i + 1));
+            swatch->hide();
+            connect(swatch, &QAbstractButton::clicked, this, [this, swatch] { setCurrentColor(swatch->color(), true); });
+            m_history.append(swatch);
+            recent->addWidget(swatch);
+        }
+        recent->addStretch();
+        controls->addLayout(recent);
+        m_body->addWidget(channels, 0);
+        m_tabs->addTab(wheelPage, i18n("Color"));
 
-        m_historyHost = new QWidget(this);
-        m_historyLayout = new QHBoxLayout(m_historyHost);
-        m_historyLayout->setContentsMargins(0, 0, 0, 0);
-        m_historyLayout->setSpacing(6);
-        m_historyLayout->addStretch(1);
+        auto *palettePage = new QWidget(m_tabs);
+        auto *paletteLayout = new QVBoxLayout(palettePage);
+        paletteLayout->setContentsMargins(0, 4, 0, 0);
+        auto *palettes = new KisTagFilterResourceProxyModel(ResourceType::Palettes, palettePage);
+        palettes->setResourceFilter(KisAbstractResourceFilterInterface::ShowActiveResources);
+        auto *paletteChoice = new QComboBox(palettePage);
+        paletteChoice->setModel(palettes);
+        paletteChoice->setModelColumn(KisAbstractResourceModel::Name);
+        paletteChoice->setAccessibleName(i18n("Saved palettes"));
+        paletteChoice->setMinimumHeight(44);
+        paletteLayout->addWidget(paletteChoice);
 
-        layout->addWidget(m_svSquare, 1);
-        layout->addWidget(m_hueBar);
-        layout->addWidget(m_alphaBar);
-        layout->addWidget(previewRow);
-        layout->addWidget(m_historyHost);
+        auto *grid = new QTableView(palettePage);
+        auto *colors = new KisPaletteModel(grid);
+        grid->setModel(colors);
+        grid->setItemDelegate(new SwatchDelegate(grid));
+        grid->horizontalHeader()->hide();
+        grid->verticalHeader()->hide();
+        grid->horizontalHeader()->setDefaultSectionSize(44);
+        grid->verticalHeader()->setDefaultSectionSize(44);
+        grid->setEditTriggers(QAbstractItemView::NoEditTriggers);
+        grid->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+        grid->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
+        QScroller::grabGesture(grid->viewport(), QScroller::TouchGesture);
+        paletteLayout->addWidget(grid, 1);
+        m_tabs->addTab(palettePage, i18n("Palettes"));
 
-        connect(m_svSquare, &KisMobileSvSquare::svChanged, this, &KisMobileColorPicker::slotSvChanged);
-        connect(m_hueBar, &KisMobileHueBar::hueChanged, this, &KisMobileColorPicker::slotHueChanged);
-        connect(m_alphaBar, &KisMobileAlphaBar::alphaChanged, this, &KisMobileColorPicker::slotAlphaChanged);
+        auto selectPalette = [=]() {
+            if (m_tabs->currentWidget() != palettePage) return;
+            const QModelIndex index = palettes->index(paletteChoice->currentIndex(), 0);
+            colors->setColorSet(palettes->resourceForIndex(index).dynamicCast<KoColorSet>());
+        };
+        connect(paletteChoice, qOverload<int>(&QComboBox::currentIndexChanged), this, selectPalette);
+        connect(m_tabs, &QTabWidget::currentChanged, this, selectPalette);
+        connect(grid, &QTableView::clicked, this, [this, colors](const QModelIndex &index) {
+            if (!index.data(KisPaletteModel::IsGroupNameRole).toBool()) {
+                const KisSwatch swatch = colors->getSwatch(index);
+                if (swatch.isValid()) Q_EMIT paletteColorSelected(swatch.color());
+            }
+        });
 
-        connect(m_svSquare, &KisMobileSvSquare::commitRequested, this, &KisMobileColorPicker::slotCommit);
-        connect(m_hueBar, &KisMobileHueBar::commitRequested, this, &KisMobileColorPicker::slotCommit);
-        connect(m_alphaBar, &KisMobileAlphaBar::commitRequested, this, &KisMobileColorPicker::slotCommit);
-    }
-
-    QColor currentColor() const
-    {
-        QColor color = QColor::fromHsvF(qBound<qreal>(0.0, m_hue, 1.0),
-                                        qBound<qreal>(0.0, m_saturation, 1.0),
-                                        qBound<qreal>(0.0, m_value, 1.0));
-        color.setAlphaF(qBound<qreal>(0.0, m_alpha, 1.0));
-        return color;
+        auto *sample = new QPushButton(i18n("Eyedropper"), this);
+        sample->setIcon(KisIconUtils::loadIcon("krita_tool_color_sampler"));
+        sample->setMinimumHeight(44);
+        layout->addWidget(sample);
+        connect(sample, &QPushButton::clicked, this, &KisMobileColorPicker::eyedropperRequested);
+        connect(m_mode, qOverload<int>(&QComboBox::currentIndexChanged), this, &KisMobileColorPicker::updateControls);
+        connect(m_wheel, &ColorWheel::selected, this, [this](qreal hue, qreal sat, qreal value, bool commit) {
+            m_hue = hue;
+            m_color = QColor::fromHsvF(hue, sat, value, m_color.alphaF());
+            updateControls();
+            Q_EMIT colorChanged(m_color);
+            if (commit) Q_EMIT colorCommitted(m_color);
+        });
+        connect(m_previous, &QAbstractButton::clicked, this, [this] { setCurrentColor(m_previous->color(), true); });
+        connect(m_hex, &QLineEdit::editingFinished, this, [this] {
+            QString value = m_hex->text().trimmed();
+            if (!value.startsWith(QLatin1Char('#'))) value.prepend(QLatin1Char('#'));
+            QColor color(value);
+            if (color.isValid()) {
+                if (value.size() != 9) color.setAlpha(m_color.alpha());
+                setCurrentColor(color, true);
+            } else {
+                updateControls();
+            }
+        });
+        setCurrentColor(Qt::black, false);
     }
 
     void setCurrentColor(const QColor &color, bool notify)
     {
-        int hue = 0;
-        int saturation = 0;
-        int value = 0;
-        color.getHsv(&hue, &saturation, &value);
-
-        if (hue >= 0) {
-            m_hue = qreal(hue) / 360.0;
-        }
-        m_saturation = qreal(saturation) / 255.0;
-        m_value = qreal(value) / 255.0;
-        m_alpha = color.alphaF();
-
-        updateChildren();
-
+        if (!color.isValid()) return;
+        const qreal hue = color.hsvHueF();
+        if (hue >= 0) m_hue = hue;
+        m_color = color;
+        updateControls();
         if (notify) {
-            Q_EMIT colorChanged(currentColor());
-            Q_EMIT colorCommitted(currentColor());
+            Q_EMIT colorChanged(color);
+            Q_EMIT colorCommitted(color);
         }
+    }
+
+    void snapshotPrevious()
+    {
+        m_previous->setColor(m_color);
     }
 
     void setHistory(const QList<QColor> &colors)
     {
-        for (QWidget *widget : m_historyWidgets) {
-            delete widget;
-        }
-        m_historyWidgets.clear();
-
-        const int maxItems = 10;
-        const int start = qMax(0, colors.size() - maxItems);
-
-        for (int i = start; i < colors.size(); ++i) {
-            KisMobileColorSwatch *swatch = new KisMobileColorSwatch(m_historyHost);
-            swatch->setFixedSize(30, 30);
-            swatch->setColor(colors[i]);
-            connect(swatch, &QAbstractButton::clicked, this, [this, swatch]() {
-                setCurrentColor(swatch->color(), true);
-            });
-            m_historyLayout->insertWidget(m_historyLayout->count() - 1, swatch);
-            m_historyWidgets.append(swatch);
+        for (int i = 0; i < m_history.size(); ++i) {
+            const int index = colors.size() - i - 1;
+            m_history[i]->setVisible(index >= 0);
+            if (index >= 0) m_history[i]->setColor(colors[index]);
         }
     }
 
 Q_SIGNALS:
     void colorChanged(const QColor &color);
     void colorCommitted(const QColor &color);
+    void paletteColorSelected(const KoColor &color);
+    void eyedropperRequested();
 
-private Q_SLOTS:
-    void slotSvChanged(qreal saturation, qreal value)
+protected:
+    void resizeEvent(QResizeEvent *event) override
     {
-        m_saturation = saturation;
-        m_value = value;
-        updateChildren();
-        Q_EMIT colorChanged(currentColor());
-    }
-
-    void slotHueChanged(qreal hue)
-    {
-        m_hue = hue;
-        updateChildren();
-        Q_EMIT colorChanged(currentColor());
-    }
-
-    void slotAlphaChanged(qreal alpha)
-    {
-        m_alpha = alpha;
-        updateChildren();
-        Q_EMIT colorChanged(currentColor());
-    }
-
-    void slotCommit()
-    {
-        Q_EMIT colorCommitted(currentColor());
+        QWidget::resizeEvent(event);
+        m_body->setDirection(width() > 440 && height() < 420 ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
     }
 
 private:
-    void updateChildren()
+    void updateControls()
     {
-        const QColor color = currentColor();
-        m_svSquare->setHsv(m_hue, m_saturation, m_value);
-        m_hueBar->setHue(m_hue);
-        m_alphaBar->setBaseColor(color);
-        m_alphaBar->setAlpha(m_alpha);
-        m_previewSwatch->setColor(color);
-        m_valueLabel->setText(QStringLiteral("#%1%2%3")
-                              .arg(color.red(), 2, 16, QLatin1Char('0'))
-                              .arg(color.green(), 2, 16, QLatin1Char('0'))
-                              .arg(color.blue(), 2, 16, QLatin1Char('0')));
+        m_updating = true;
+        m_current->setColor(m_color);
+        m_wheel->setColor(m_hue, m_color.hsvSaturationF(), m_color.valueF());
+        if (!m_hex->hasFocus()) m_hex->setText(m_color.name(QColor::HexRgb));
+        const bool rgb = m_mode->currentIndex() == 0;
+        const QStringList names = rgb ? QStringList{i18n("Red"), i18n("Green"), i18n("Blue"), i18n("Alpha")}
+                                      : QStringList{i18n("Hue"), i18n("Saturation"), i18n("Value"), i18n("Alpha")};
+        const QList<int> values = rgb ? QList<int>{m_color.red(), m_color.green(), m_color.blue(), m_color.alpha()}
+                                      : QList<int>{qRound(m_hue * 359), m_color.hsvSaturation(), m_color.value(), m_color.alpha()};
+        for (int i = 0; i < 4; ++i) {
+            m_values[i]->setRange(0, !rgb && i == 0 ? 359 : 255);
+            m_values[i]->setValue(values[i]);
+            m_values[i]->setToolTip(names[i]);
+            m_values[i]->setAccessibleName(names[i]);
+        }
+        m_updating = false;
     }
 
-private:
-    KisMobileSvSquare *m_svSquare {nullptr};
-    KisMobileHueBar *m_hueBar {nullptr};
-    KisMobileAlphaBar *m_alphaBar {nullptr};
-    KisMobileColorSwatch *m_previewSwatch {nullptr};
-    QLabel *m_valueLabel {nullptr};
-    QWidget *m_historyHost {nullptr};
-    QHBoxLayout *m_historyLayout {nullptr};
-    QList<QWidget *> m_historyWidgets;
-    qreal m_hue {0.0};
-    qreal m_saturation {0.0};
-    qreal m_value {1.0};
-    qreal m_alpha {1.0};
+    QColor m_color;
+    qreal m_hue = 0;
+    bool m_updating = false;
+    QTabWidget *m_tabs;
+    QBoxLayout *m_body;
+    ColorWheel *m_wheel;
+    KisMobileColorSwatch *m_previous;
+    KisMobileColorSwatch *m_current;
+    QLineEdit *m_hex;
+    QComboBox *m_mode;
+    QSpinBox *m_values[4];
+    QList<KisMobileColorSwatch *> m_history;
 };
-
-/******************************************************************/
-/* KisMobileColorSheet                                            */
-/******************************************************************/
 
 KisMobileColorSheet::KisMobileColorSheet(QWidget *parent)
     : QWidget(parent)
 {
-    QVBoxLayout *layout = new QVBoxLayout(this);
-    layout->setContentsMargins(4, 4, 4, 4);
-    layout->setSpacing(8);
-
+    auto *layout = new QVBoxLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
     m_picker = new KisMobileColorPicker(this);
-    layout->addWidget(m_picker, 1);
-
+    layout->addWidget(m_picker);
     connect(m_picker, &KisMobileColorPicker::colorChanged, this, &KisMobileColorSheet::slotPickerColorChanged);
     connect(m_picker, &KisMobileColorPicker::colorCommitted, this, &KisMobileColorSheet::slotPickerColorCommitted);
+    connect(m_picker, &KisMobileColorPicker::eyedropperRequested, this, &KisMobileColorSheet::eyedropperRequested);
+    connect(m_picker, &KisMobileColorPicker::paletteColorSelected, this, [this](const KoColor &color) {
+        if (m_provider) {
+            m_provider->setFGColor(color);
+            addHistoryColor(color.toQColor());
+        }
+    });
 }
 
 void KisMobileColorSheet::setResourceProvider(KisCanvasResourceProvider *provider)
 {
-    if (m_provider) {
-        disconnect(m_provider, nullptr, this, nullptr);
-    }
-
+    if (m_provider) disconnect(m_provider, nullptr, this, nullptr);
     m_provider = provider;
-
     if (!m_provider) return;
-
-    connect(m_provider, &KisCanvasResourceProvider::sigFGColorChanged,
-            this, &KisMobileColorSheet::slotFgColorChanged);
-    connect(m_provider, &KisCanvasResourceProvider::sigFGColorUsed,
-            this, [this](const KoColor &color) {
-                addHistoryColor(color.toQColor());
-            });
-
+    connect(m_provider, &KisCanvasResourceProvider::sigFGColorChanged, this, &KisMobileColorSheet::slotFgColorChanged);
+    connect(m_provider, &KisCanvasResourceProvider::sigFGColorUsed, this, [this](const KoColor &color) {
+        addHistoryColor(color.toQColor());
+    });
     slotFgColorChanged(m_provider->fgColor());
 }
 
 void KisMobileColorSheet::aboutToShow()
 {
-    if (m_provider) {
-        slotFgColorChanged(m_provider->fgColor());
-    }
+    if (m_provider) slotFgColorChanged(m_provider->fgColor());
+    m_picker->snapshotPrevious();
 }
 
 void KisMobileColorSheet::slotFgColorChanged(const KoColor &color)
 {
-    if (m_blockProviderUpdates) return;
-
-    m_blockProviderUpdates = true;
-    m_picker->setCurrentColor(color.toQColor(), false);
-    m_blockProviderUpdates = false;
+    if (!m_blockProviderUpdates) m_picker->setCurrentColor(color.toQColor(), false);
 }
 
 void KisMobileColorSheet::slotPickerColorChanged(const QColor &color)
 {
-    if (!m_provider || m_blockProviderUpdates) return;
-
-    KoColor newColor = m_provider->fgColor();
-    newColor.fromQColor(color);
-
+    if (!m_provider) return;
+    KoColor value = m_provider->fgColor();
+    value.fromQColor(color);
     m_blockProviderUpdates = true;
-    m_provider->setFGColor(newColor);
+    m_provider->setFGColor(value);
     m_blockProviderUpdates = false;
 }
 
 void KisMobileColorSheet::slotPickerColorCommitted(const QColor &color)
 {
-    slotPickerColorChanged(color);
     addHistoryColor(color);
 }
 
 void KisMobileColorSheet::addHistoryColor(const QColor &color)
 {
-    QColor opaque = color;
-    opaque.setAlpha(255);
-
-    // replace duplicates, newest color is last
-    m_history.removeAll(opaque);
-    m_history.append(opaque);
-
-    while (m_history.size() > 10) {
-        m_history.removeFirst();
-    }
-
+    m_history.removeAll(color);
+    m_history.append(color);
+    while (m_history.size() > 10) m_history.removeFirst();
     m_picker->setHistory(m_history);
 }
 

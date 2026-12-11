@@ -1,9 +1,6 @@
 /*
- *  SPDX-FileCopyrightText: 2025 KriTap contributors
- *
- *  SPDX-License-Identifier: GPL-2.0-or-later
+ * SPDX-License-Identifier: GPL-2.0-or-later
  */
-
 #ifndef KIS_MOBILE_BARS_H
 #define KIS_MOBILE_BARS_H
 
@@ -11,84 +8,59 @@
 
 class KisMobileColorSwatch;
 class KisMobileSliderRow;
-class QLabel;
 class QToolButton;
 
-/**
- * Floating top bar of the mobile UI (ibisPaint-style):
- * menu, document title, undo/redo and a canvas-only toggle.
- *
- * The buttons are plain QToolButtons; the controller connects them to
- * the corresponding Krita actions (usually with setDefaultAction()).
- */
 class KisMobileTopBar : public QWidget
 {
     Q_OBJECT
 public:
     explicit KisMobileTopBar(QWidget *parent = nullptr);
 
-    void setDocumentTitle(const QString &title);
-
-    QToolButton *menuButton() const;
-    QToolButton *undoButton() const;
-    QToolButton *redoButton() const;
-    QToolButton *canvasOnlyButton() const;
-
-protected:
-    void paintEvent(QPaintEvent *event) override;
-    void resizeEvent(QResizeEvent *event) override;
+    QToolButton *menuButton() const { return m_menu; }
+    QToolButton *undoButton() const { return m_undo; }
+    QToolButton *redoButton() const { return m_redo; }
+    QToolButton *selectButton() const { return m_select; }
+    QToolButton *panButton() const { return m_pan; }
+    QToolButton *rulerButton() const { return m_ruler; }
+    QToolButton *referenceButton() const { return m_reference; }
 
 private:
-    QString m_documentTitle;
-    QLabel *m_titleLabel {nullptr};
-    QToolButton *m_menuButton {nullptr};
-    QToolButton *m_undoButton {nullptr};
-    QToolButton *m_redoButton {nullptr};
-    QToolButton *m_canvasOnlyButton {nullptr};
+    QToolButton *m_menu;
+    QToolButton *m_undo;
+    QToolButton *m_redo;
+    QToolButton *m_select;
+    QToolButton *m_pan;
+    QToolButton *m_ruler;
+    QToolButton *m_reference;
 };
 
-/**
- * Floating bottom bar of the mobile UI: a tool strip on the left,
- * quick access buttons on the right and an expandable strip with
- * brush size / opacity / flow sliders.
- */
 class KisMobileBottomBar : public QWidget
 {
     Q_OBJECT
 public:
     explicit KisMobileBottomBar(QWidget *parent = nullptr);
 
-    void setSliderStripVisible(bool visible);
-    bool sliderStripVisible() const;
+    QToolButton *toolGridButton() const { return m_tools; }
+    QToolButton *brushButton() const { return m_brush; }
+    QToolButton *eraserButton() const { return m_eraser; }
+    QToolButton *layersButton() const { return m_layers; }
+    QToolButton *saveButton() const { return m_save; }
+    QToolButton *galleryButton() const { return m_gallery; }
+    KisMobileColorSwatch *colorSwatch() const { return m_color; }
 
-    QToolButton *toolGridButton() const;
-    QToolButton *brushButton() const;
-    QToolButton *eraserButton() const;
-    QToolButton *layersButton() const;
-    QToolButton *slidersButton() const;
-    KisMobileColorSwatch *colorSwatch() const;
-
-    KisMobileSliderRow *brushSizeSlider() const;
-    KisMobileSliderRow *brushOpacitySlider() const;
-    KisMobileSliderRow *brushFlowSlider() const;
-
-    QSize sizeHint() const override;
-
-protected:
-    void paintEvent(QPaintEvent *event) override;
-    void resizeEvent(QResizeEvent *event) override;
+    KisMobileSliderRow *brushSizeSlider() const { return m_size; }
+    KisMobileSliderRow *brushOpacitySlider() const { return m_opacity; }
 
 private:
-    QWidget *m_sliderStrip {nullptr};
-    KisMobileSliderRow *m_sizeSlider {nullptr};
-    KisMobileSliderRow *m_opacitySlider {nullptr};
-    KisMobileSliderRow *m_flowSlider {nullptr};
-    QToolButton *m_toolGridButton {nullptr};
-    QToolButton *m_brushButton {nullptr};
-    QToolButton *m_eraserButton {nullptr};
-    QToolButton *m_layersButton {nullptr};
-    QToolButton *m_slidersButton {nullptr};
-    KisMobileColorSwatch *m_colorSwatch {nullptr};
+    QToolButton *m_tools;
+    QToolButton *m_brush;
+    QToolButton *m_eraser;
+    QToolButton *m_layers;
+    QToolButton *m_save;
+    QToolButton *m_gallery;
+    KisMobileColorSwatch *m_color;
+    KisMobileSliderRow *m_size;
+    KisMobileSliderRow *m_opacity;
 };
 
-#endif /* KIS_MOBILE_BARS_H */
+#endif

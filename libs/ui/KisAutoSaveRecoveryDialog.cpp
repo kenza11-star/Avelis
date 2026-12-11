@@ -1,265 +1,163 @@
-/* This file is part of the KDE project
-   SPDX-FileCopyrightText: 2012 Boudewijn Rempt <boud@valdyas.org>
-
-   SPDX-License-Identifier: LGPL-2.0-or-later
-*/
-
+/*
+ * SPDX-FileCopyrightText: 2012 Boudewijn Rempt <boud@valdyas.org>
+ * SPDX-License-Identifier: LGPL-2.0-or-later
+ */
 #include "KisAutoSaveRecoveryDialog.h"
 
-#include <KoStore.h>
-
-#include <kwidgetitemdelegate.h>
-#include <klocalizedstring.h>
-#include <KisKineticScroller.h>
-
-#include <QVBoxLayout>
-#include <QHBoxLayout>
-#include <QListView>
-#include <QAbstractTableModel>
-#include <QLabel>
+#include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
-#include <QDateTime>
-#include <QImage>
-#include <QPixmap>
-#include <QHeaderView>
-#include <QStandardPaths>
-#include <QPainter>
-#include <QCheckBox>
+#include <QFutureWatcher>
+#include <QGuiApplication>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QListWidget>
+#include <QLocale>
 #include <QMessageBox>
-#include <kis_debug.h>
+#include <QPainter>
+#include <QPushButton>
+#include <QScreen>
+#include <QScrollBar>
+#include <QScroller>
+#include <QStandardPaths>
+#include <QStyle>
+#include <QStyledItemDelegate>
+#include <QTimer>
+#include <QVBoxLayout>
+#include <QtConcurrentRun>
 
+#include <kis_icon.h>
+#include <klocalizedstring.h>
+#include "mobile/kis_mobile_artwork.h"
 
-struct FileItem {
+namespace
+{
+enum Role { Filename = Qt::UserRole, Modified, Requested };
 
-    FileItem() : checked(true) {}
-
-    QImage thumbnail;
-    QString name;
-    QString date;
-    bool checked;
-};
-
-class FileItemDelegate : public KWidgetItemDelegate
+class RecoveryRows : public QStyledItemDelegate
 {
 public:
+    using QStyledItemDelegate::QStyledItemDelegate;
 
-    FileItemDelegate(QAbstractItemView *itemView, KisAutoSaveRecoveryDialog *dlg)
-        : KWidgetItemDelegate(itemView, dlg)
-        , m_parent(dlg)
+    QSize sizeHint(const QStyleOptionViewItem &, const QModelIndex &) const override
     {
+        return {180, 66};
     }
 
-    QList<QWidget*> createItemWidgets(const QModelIndex& index) const override
+    void paint(QPainter *p, const QStyleOptionViewItem &opt, const QModelIndex &index) const override
     {
-        // a lump of coal and a piece of elastic will get you through the world
-        QWidget *page = new QWidget;
-        QHBoxLayout *layout = new QHBoxLayout(page);
-
-        QCheckBox *checkBox = new QCheckBox;
-        checkBox->setProperty("fileitem", index.data());
-
-        connect(checkBox, SIGNAL(toggled(bool)), m_parent, SLOT(toggleFileItem(bool)));
-        QLabel *thumbnail = new QLabel;
-        QLabel *filename = new QLabel;
-        QLabel *dateModified = new QLabel;
-
-        layout->addWidget(checkBox);
-        layout->addWidget(thumbnail);
-        layout->addWidget(filename);
-        layout->addWidget(dateModified);
-
-        page->setFixedSize(600, 200);
-
-        return QList<QWidget*>() << page;
+        QStyleOptionViewItem row(opt);
+        initStyleOption(&row, index);
+        row.features &= ~QStyleOptionViewItem::HasDisplay;
+        row.decorationSize = QSize(44, 44);
+        const QStyle *style = row.widget->style();
+        style->drawControl(QStyle::CE_ItemViewItem, &row, p, row.widget);
+        QRect decoration = style->subElementRect(QStyle::SE_ItemViewItemDecoration, &row, row.widget);
+        const QRect text = opt.rect.adjusted(decoration.width() + 28, 6, -8, -6);
+        p->save();
+        p->setClipRect(opt.rect);
+        p->setPen(opt.palette.color(QPalette::Text));
+        p->drawText(text.adjusted(0, 0, 0, -text.height() / 2), Qt::AlignLeading | Qt::AlignVCenter,
+                    opt.fontMetrics.elidedText(index.data(Qt::DisplayRole).toString(), Qt::ElideMiddle, text.width()));
+        p->setPen(opt.palette.color(QPalette::PlaceholderText));
+        p->drawText(text.adjusted(0, text.height() / 2, 0, 0), Qt::AlignLeading | Qt::AlignVCenter,
+                    opt.fontMetrics.elidedText(index.data(Modified).toString(), Qt::ElideRight, text.width()));
+        p->restore();
     }
-
-#if (QT_VERSION < QT_VERSION_CHECK(6, 0, 0))
-    void updateItemWidgets(const QList<QWidget*> widgets,
-                           const QStyleOptionViewItem &option,
-                           const QPersistentModelIndex &index) const override
-#else
-    void updateItemWidgets(const QList<QWidget *> &widgets,
-                           const QStyleOptionViewItem &option,
-                           const QPersistentModelIndex &index) const override
-#endif
-
-
-    {
-        FileItem *fileItem = (FileItem*)index.data().value<void*>();
-
-        QWidget* page= widgets[0];
-        QHBoxLayout* layout = qobject_cast<QHBoxLayout*>(page->layout());
-        QCheckBox *checkBox = qobject_cast<QCheckBox*>(layout->itemAt(0)->widget());
-        QLabel *thumbnail = qobject_cast<QLabel*>(layout->itemAt(1)->widget());
-        QLabel *filename = qobject_cast<QLabel*>(layout->itemAt(2)->widget());
-        QLabel *modified = qobject_cast<QLabel*>(layout->itemAt(3)->widget());
-
-        checkBox->setChecked(fileItem->checked);
-        thumbnail->setPixmap(QPixmap::fromImage(fileItem->thumbnail));
-        filename->setText(fileItem->name);
-        modified->setText(fileItem->date);
-
-        // move the page _up_ otherwise it will draw relative to the actual position
-        page->setGeometry(option.rect.translated(0, -option.rect.y()));
-    }
-
-    void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &/*index*/) const override
-    {
-        //paint background for selected or hovered item
-        QStyleOptionViewItem opt = option;
-        itemView()->style()->drawPrimitive(QStyle::PE_PanelItemViewItem, &opt, painter, 0);
-    }
-
-    QSize sizeHint(const QStyleOptionViewItem&, const QModelIndex&) const override
-    {
-        return QSize(600, 200);
-    }
-
-
-    KisAutoSaveRecoveryDialog *m_parent;
 };
+}
 
-class KisAutoSaveRecoveryDialog::FileItemModel : public QAbstractListModel
+KisAutoSaveRecoveryDialog::KisAutoSaveRecoveryDialog(const QStringList &filenames, QWidget *parent)
+    : QDialog(parent)
 {
-public:
-    FileItemModel(QList<FileItem*> fileItems, QObject *parent)
-        : QAbstractListModel(parent)
-        , m_fileItems(fileItems){}
+    setObjectName(QStringLiteral("avelisRecovery"));
+    setWindowTitle(i18n("Recover artwork"));
+    auto *layout = new QVBoxLayout(this);
+    layout->setContentsMargins(10, 8, 10, 8);
+    auto *title = new QLabel(i18n("Recover artwork"), this);
+    QFont titleFont = title->font();
+    titleFont.setPointSize(16);
+    titleFont.setBold(true);
+    title->setFont(titleFont);
+    layout->addWidget(title);
+    auto *description = new QLabel(i18n("Choose the autosaves to open. The rest stay available."), this);
+    description->setWordWrap(true);
+    layout->addWidget(description);
 
-    ~FileItemModel() override
-    {
-        qDeleteAll(m_fileItems);
-        m_fileItems.clear();
+    m_files = new QListWidget(this);
+    m_files->setAccessibleName(i18n("Recoverable artworks"));
+    m_files->setItemDelegate(new RecoveryRows(m_files));
+    m_files->setIconSize(QSize(44, 44));
+    m_files->setUniformItemSizes(true);
+    m_files->setSelectionMode(QAbstractItemView::NoSelection);
+    m_files->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_files->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+    QScroller::grabGesture(m_files->viewport(), QScroller::TouchGesture);
+    layout->addWidget(m_files, 1);
+    connect(m_files->verticalScrollBar(), &QScrollBar::valueChanged, this, &KisAutoSaveRecoveryDialog::loadVisiblePreviews);
+
+    const QIcon placeholder = KisIconUtils::loadIcon("document-open");
+    for (const QString &filename : filenames) {
+        const QFileInfo file(filename);
+        auto *item = new QListWidgetItem(placeholder, file.fileName(), m_files);
+        item->setCheckState(Qt::Checked);
+        item->setData(Filename, filename);
+        item->setData(Modified, QLocale().toString(file.lastModified(), QLocale::ShortFormat));
     }
+    connect(m_files, &QListWidget::itemClicked, this, [this](QListWidgetItem *) {
+        m_recover->setEnabled(!recoverableFiles().isEmpty());
+    });
+    connect(m_files, &QListWidget::itemChanged, this, [this] {
+        m_recover->setEnabled(!recoverableFiles().isEmpty());
+    });
 
-    int rowCount(const QModelIndex &/*parent*/) const override { return m_fileItems.size(); }
+    m_recover = new QPushButton(i18n("Recover selected"), this);
+    m_recover->setMinimumHeight(46);
+    m_recover->setDefault(true);
+    connect(m_recover, &QPushButton::clicked, this, &QDialog::accept);
+    layout->addWidget(m_recover);
+    auto *row = new QHBoxLayout;
+    auto *cancel = new QPushButton(i18n("Cancel"), this);
+    auto *discard = new QPushButton(i18n("Discard all"), this);
+    cancel->setMinimumHeight(44);
+    discard->setMinimumHeight(44);
+    connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
+    connect(discard, &QPushButton::clicked, this, &KisAutoSaveRecoveryDialog::discardAll);
+    row->addWidget(cancel, 1);
+    row->addWidget(discard, 1);
+    layout->addLayout(row);
 
-    Qt::ItemFlags flags(const QModelIndex& /*index*/) const override
-    {
-        Qt::ItemFlags flags = Qt::ItemIsSelectable | Qt::ItemIsEnabled | Qt::ItemIsUserCheckable;
-        return flags;
-    }
+    const QSize available = parent ? parent->size() : QGuiApplication::primaryScreen()->availableGeometry().size();
+    resize(qMin(available.width(), 500), qMin(available.height(), 560));
+    QTimer::singleShot(0, this, &KisAutoSaveRecoveryDialog::loadVisiblePreviews);
+}
 
-    QVariant data(const QModelIndex& index, int role) const override
-    {
-        if (index.isValid() && index.row() < m_fileItems.size()) {
-
-            FileItem *item = m_fileItems.at(index.row());
-
-            switch (role) {
-            case Qt::DisplayRole:
-            {
-                return QVariant::fromValue<void*>((void*)item);
-            }
-            case Qt::SizeHintRole:
-                return QSize(600, 200);
-            }
-        }
-        return QVariant();
-    }
-
-    bool setData(const QModelIndex& index, const QVariant& /*value*/, int role) override
-    {
-        if (index.isValid() && index.row() < m_fileItems.size()) {
-            if (role == Qt::CheckStateRole) {
-                m_fileItems.at(index.row())->checked = !m_fileItems.at(index.row())->checked;
-                return true;
-            }
-        }
-        return false;
-    }
-    QList<FileItem *> m_fileItems;
-};
-
-KisAutoSaveRecoveryDialog::KisAutoSaveRecoveryDialog(const QStringList &filenames, QWidget *parent) :
-    KoDialog(parent)
+void KisAutoSaveRecoveryDialog::loadVisiblePreviews()
 {
-    setCaption(i18nc("@title:window", "Recover Files"));
-    setButtons( KoDialog::Ok | KoDialog::Cancel | KoDialog::User1 );
-    setButtonText(KoDialog::Ok, i18n("Recover Selected"));
-    setButtonText(KoDialog::User1, i18n("Discard All"));
-    setMinimumSize(650, 500);
-    QWidget *page = new QWidget(this);
-    QVBoxLayout *layout = new QVBoxLayout(page);
-    if (filenames.size() == 1) {
-        layout->addWidget(new QLabel(i18n("The following autosave file can be recovered:")));
-    }
-    else {
-        layout->addWidget(new QLabel(i18n("The following autosave files can be recovered:")));
-    }
-
-    m_listView = new QListView();
-    m_listView->setAcceptDrops(false);
-    KWidgetItemDelegate *delegate = new FileItemDelegate(m_listView, this);
-    m_listView->setItemDelegate(delegate);
-
-    QList<FileItem*> fileItems;
-    Q_FOREACH (const QString &filename, filenames) {
-
-        FileItem *file = new FileItem();
-        file->name = filename;
-
-        QString path = autoSaveLocation() + "/" + filename;
-        // get thumbnail -- almost all Krita-supported formats save a thumbnail
-        KoStore* store = KoStore::createStore(path, KoStore::Read);
-
-        if (store) {
-            QString thumbnailPath = QLatin1String("Thumbnails/thumbnail.png");
-            QString previewPath = QLatin1String("preview.png");
-            bool thumbnailExists = store->hasFile(thumbnailPath);
-            bool previewExists = store->hasFile(previewPath);
-            QString pathToUse = thumbnailExists ? thumbnailPath : (previewExists ? previewPath : "");
-
-            if (!pathToUse.isEmpty() && store->open(pathToUse)) {
-                // Hooray! No long delay for the user...
-                QByteArray bytes = store->read(store->size());
-                store->close();
-                QImage img;
-                img.loadFromData(bytes);
-                file->thumbnail = img.scaled(QSize(200,200), Qt::KeepAspectRatio, Qt::SmoothTransformation);
-            }
-
-            delete store;
-        }
-
-        // get the date
-        QDateTime date = QFileInfo(path).lastModified();
-        file->date = "(" + QLocale::system().toString(date, QLocale::ShortFormat) + ")";
-
-        fileItems.append(file);
-    }
-
-    m_model = new FileItemModel(fileItems, m_listView);
-    m_listView->setModel(m_model);
-    QScroller *scroller = KisKineticScroller::createPreconfiguredScroller(m_listView);
-    if (scroller) {
-        connect(scroller, &QScroller::stateChanged, this, [&](QScroller::State state) {
-            KisKineticScroller::updateCursor(this, state);
+    if (!m_files->isVisible()) return;
+    const QRect visible = m_files->viewport()->rect();
+    for (int i = 0; i < m_files->count() && m_previewJobs < 2; ++i) {
+        QListWidgetItem *item = m_files->item(i);
+        if (item->data(Requested).toBool() || !visible.intersects(m_files->visualItemRect(item))) continue;
+        item->setData(Requested, true);
+        const QString path = item->data(Filename).toString();
+        auto *watcher = new QFutureWatcher<QImage>(this);
+        ++m_previewJobs;
+        connect(watcher, &QFutureWatcher<QImage>::finished, this, [this, watcher, item] {
+            const auto image = watcher->result();
+            watcher->deleteLater();
+            --m_previewJobs;
+            if (!image.isNull()) item->setIcon(QIcon(QPixmap::fromImage(image)));
+            loadVisiblePreviews();
         });
+        watcher->setFuture(QtConcurrent::run([path] { return KisMobileArtwork::readPreview(path); }));
     }
-
-    layout->addWidget(m_listView);
-    auto *details = new QLabel(i18n("Unselected artwork stays available for recovery."));
-    details->setWordWrap(true);
-    layout->addWidget(details);
-    setMainWidget(page);
-    
-    setAttribute(Qt::WA_DeleteOnClose, false);
-    connect( this, SIGNAL(user1Clicked()), this, SLOT(slotDeleteAll()) );
 }
 
-KisAutoSaveRecoveryDialog::~KisAutoSaveRecoveryDialog()
+void KisAutoSaveRecoveryDialog::discardAll()
 {
-    delete m_listView->itemDelegate();
-    delete m_model;
-    delete m_listView;
-}
-
-void KisAutoSaveRecoveryDialog::slotDeleteAll()
-{
-    if (QMessageBox::question(this, i18n("Discard Recovery Files"),
-                              i18n("Permanently discard all the recovery files listed here?"),
+    if (QMessageBox::question(this, i18n("Discard recovery files"),
+                              i18n("Permanently discard every autosave in this list?"),
                               QMessageBox::Discard | QMessageBox::Cancel,
                               QMessageBox::Cancel) == QMessageBox::Discard) {
         m_discardAllConfirmed = true;
@@ -267,13 +165,12 @@ void KisAutoSaveRecoveryDialog::slotDeleteAll()
     }
 }
 
-QStringList KisAutoSaveRecoveryDialog::recoverableFiles()
+QStringList KisAutoSaveRecoveryDialog::recoverableFiles() const
 {
     QStringList files;
-    Q_FOREACH (FileItem* fileItem, m_model->m_fileItems) {
-        if (fileItem->checked) {
-            files << fileItem->name;
-        }
+    for (int i = 0; i < m_files->count(); ++i) {
+        const auto *item = m_files->item(i);
+        if (item->checkState() == Qt::Checked) files << item->data(Filename).toString();
     }
     return files;
 }
@@ -281,27 +178,19 @@ QStringList KisAutoSaveRecoveryDialog::recoverableFiles()
 QString KisAutoSaveRecoveryDialog::autoSaveLocation()
 {
 #if defined(Q_OS_WIN)
-    // On Windows, use the temp location (https://bugs.kde.org/show_bug.cgi?id=314921)
     return QDir::tempPath();
 #elif defined(Q_OS_ANDROID)
-    QString path = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation).append("/krita-backup");
-    if (!QDir(path).exists()) {
-        QDir().mkpath(path);
-    }
+    const QString path = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation).append("/krita-backup");
+    if (!QDir(path).exists()) QDir().mkpath(path);
     return path;
 #else
-    // On Linux, use a temp file in $HOME then. Mark it with the pid so two instances don't overwrite each other's
-    // autosave file
     return QDir::homePath();
 #endif
 }
 
-void KisAutoSaveRecoveryDialog::toggleFileItem(bool toggle)
+#ifdef Q_OS_ANDROID
+QString KisAutoSaveRecoveryDialog::legacyAndroidAutoSaveLocation()
 {
-    // I've made better man from a piece of putty and matchstick!
-    QVariant v = sender()->property("fileitem") ;
-    if (v.isValid()) {
-        FileItem *fileItem = (FileItem*)v.value<void*>();
-        fileItem->checked = toggle;
-    }
+    return QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation).append("/krita-backup");
 }
+#endif
