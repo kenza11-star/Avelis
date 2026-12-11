@@ -47,6 +47,7 @@ public Q_SLOTS:
 
 Q_SIGNALS:
     void dismissRequested();
+    void resetDragMode();
 
 protected:
     void hideEvent(QHideEvent *event) override;

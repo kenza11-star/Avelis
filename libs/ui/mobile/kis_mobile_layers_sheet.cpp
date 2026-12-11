@@ -11,6 +11,7 @@
 
 #include <QComboBox>
 #include <QCursor>
+#include <QDragEnterEvent>
 #include <QHeaderView>
 #include <QHBoxLayout>
 #include <QImage>
@@ -18,9 +19,11 @@
 #include <QItemSelectionModel>
 #include <QLineEdit>
 #include <QMenu>
+#include <QMessageBox>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QSignalBlocker>
+#include <QScroller>
 #include <QStyle>
 #include <QStyledItemDelegate>
 #include <QTimer>
@@ -29,6 +32,7 @@
 #include <QVBoxLayout>
 
 #include <KoColorSpace.h>
+#include <KoFileDialog.h>
 #include <KoID.h>
 #include <kactioncollection.h>
 #include <kis_base_node.h>
@@ -71,6 +75,20 @@ namespace
     }
 }
 
+class MobileLayerTree final : public QTreeView
+{
+public:
+    using QTreeView::QTreeView;
+
+protected:
+    void dragEnterEvent(QDragEnterEvent *event) override
+    {
+        auto *data = const_cast<QMimeData *>(event->mimeData());
+        model()->setData(QModelIndex(), QVariant::fromValue(static_cast<void *>(data)), KisNodeModel::DropEnabled);
+        QTreeView::dragEnterEvent(event);
+    }
+};
+
 /******************************************************************/
 /* KisMobileLayerDelegate                                         */
 /******************************************************************/
@@ -100,7 +118,8 @@ public:
         const bool grayed = index.data(KisNodeModel::ShouldGrayOutRole).toBool();
         const QRectF rowRect = QRectF(option.rect).adjusted(2, 2, -2, -2);
 
-        painter->fillRect(option.rect, option.palette.color(active ? QPalette::Highlight : QPalette::Base));
+        const bool selected = active || (option.state & QStyle::State_Selected);
+        painter->fillRect(option.rect, option.palette.color(selected ? QPalette::Highlight : QPalette::Base));
         const QRect thumbRect(option.rect.left() + 8, option.rect.center().y() - thumbnailSize / 2,
                               thumbnailSize, thumbnailSize);
         painter->fillRect(thumbRect, option.palette.color(QPalette::Window));
@@ -119,7 +138,7 @@ public:
         QFont font = option.font;
         font.setBold(active);
         painter->setFont(font);
-        painter->setPen(option.palette.color(active ? QPalette::HighlightedText : QPalette::Text));
+        painter->setPen(option.palette.color(selected ? QPalette::HighlightedText : QPalette::Text));
         if (grayed) painter->setOpacity(0.65);
         painter->drawText(name, Qt::AlignVCenter | Qt::AlignLeading,
              painter->fontMetrics().elidedText(index.data(Qt::DisplayRole).toString(), Qt::ElideMiddle, name.width()));
@@ -203,10 +222,14 @@ KisMobileLayersSheet::KisMobileLayersSheet(QWidget *parent)
     QToolButton *duplicateButton = addSmallButton(buttonsLayout, "duplicatelayer", i18n("Duplicate Layer"));
     QToolButton *upButton = addSmallButton(buttonsLayout, "arrowup", i18n("Move layer up"));
     QToolButton *downButton = addSmallButton(buttonsLayout, "arrowdown", i18n("Move layer down"));
+    auto *selectButton = addSmallButton(buttonsLayout, "edit-select-all", i18n("Select multiple layers"));
+    selectButton->setCheckable(true);
+    auto *dragButton = addSmallButton(buttonsLayout, "transform-move", i18n("Drag layers to reorder"));
+    dragButton->setCheckable(true);
     buttonsLayout->addStretch(1);
     QToolButton *moreButton = addSmallButton(buttonsLayout, "application-menu", i18n("Layer actions"));
 
-    m_treeView = new QTreeView(this);
+    m_treeView = new MobileLayerTree(this);
     m_treeView->setHeaderHidden(true);
     m_treeView->setRootIsDecorated(true);
     m_treeView->setIndentation(16);
@@ -220,6 +243,37 @@ KisMobileLayersSheet::KisMobileLayersSheet(QWidget *parent)
 
     m_nodeModel = new KisNodeModel(this, 0);
     m_treeView->setModel(m_nodeModel);
+    for (int column = 1; column < m_nodeModel->columnCount(); ++column) {
+        m_treeView->setColumnHidden(column, true);
+    }
+    m_treeView->setDefaultDropAction(Qt::MoveAction);
+    m_treeView->setDropIndicatorShown(true);
+    m_treeView->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+    connect(selectButton, &QToolButton::toggled, this, [this](bool enabled) {
+        m_treeView->setSelectionMode(enabled ? QAbstractItemView::MultiSelection : QAbstractItemView::SingleSelection);
+        if (!enabled && m_treeView->currentIndex().isValid()) {
+            m_treeView->selectionModel()->select(m_treeView->currentIndex(), QItemSelectionModel::ClearAndSelect);
+        }
+    });
+    connect(dragButton, &QToolButton::toggled, this, [this](bool enabled) {
+        if (enabled) {
+            QScroller::ungrabGesture(m_treeView->viewport());
+        } else {
+            QScroller::grabGesture(m_treeView->viewport(), QScroller::LeftMouseButtonGesture);
+        }
+        m_treeView->setDragDropMode(enabled ? QAbstractItemView::DragDrop : QAbstractItemView::NoDragDrop);
+        m_treeView->setDragEnabled(enabled);
+        m_treeView->setAcceptDrops(enabled);
+    });
+    connect(this, &KisMobileLayersSheet::resetDragMode, dragButton, [dragButton] { dragButton->setChecked(false); });
+    connect(m_treeView->selectionModel(), &QItemSelectionModel::selectionChanged, this, [this] {
+        if (!m_nodeManager || !m_canvas) return;
+        KisNodeList selection;
+        for (const auto &index : m_treeView->selectionModel()->selectedRows()) {
+            if (KisNodeSP node = m_nodeModel->nodeFromIndex(index)) selection.append(node);
+        }
+        m_nodeManager->slotSetSelectedNodes(selection);
+    });
 
     m_opacityCompressor = new QTimer(this);
     m_opacityCompressor->setSingleShot(true);
@@ -250,6 +304,8 @@ KisMobileLayersSheet::KisMobileLayersSheet(QWidget *parent)
         const QStringList actionNames {
             "add_new_paint_layer",
             "add_new_group_layer",
+            "add_new_shape_layer",
+            "add_new_transparency_mask",
             "add_new_fill_layer",
             "add_new_adjustment_layer",
             "add_new_file_layer",
@@ -279,11 +335,22 @@ KisMobileLayersSheet::KisMobileLayersSheet(QWidget *parent)
         if (!m_viewManager) return;
         QMenu menu(this);
         menu.addAction(i18n("Rename layer"), this, &KisMobileLayersSheet::slotRenameLayer);
+        menu.addAction(i18n("Export all layers as PNG ZIP"), this, [this] {
+            QPointer<KisDocument> document = m_canvas ? m_canvas->imageView()->document() : nullptr;
+            if (!document) return;
+            KoFileDialog dialog(this, KoFileDialog::SaveFile, QStringLiteral("AvelisLayerZip"));
+            dialog.setCaption(i18n("Export layers"));
+            dialog.setMimeTypeFilters({QStringLiteral("application/zip")}, QStringLiteral("application/zip"));
+            const QString path = dialog.filename();
+            if (!path.isEmpty() && document && !document->exportDocument(path, QByteArrayLiteral("application/zip"), false, true)) {
+                QMessageBox::warning(this, i18n("Could not start layer export"), document->errorMessage());
+            }
+        });
         const QStringList actions {
             QStringLiteral("toggle_layer_lock"), QStringLiteral("toggle_layer_alpha_lock"),
             QStringLiteral("toggle_layer_inherit_alpha"), QStringLiteral("create_quick_clipping_group"),
             QStringLiteral("merge_layer"), QStringLiteral("import_layer_as_paint_layer"),
-            QStringLiteral("remove_layer")};
+            QStringLiteral("save_node_as_image"), QStringLiteral("remove_layer")};
         for (const QString &id : actions) {
             if (QAction *action = m_viewManager->actionManager()->actionByName(id)) menu.addAction(action);
         }
@@ -365,6 +432,16 @@ void KisMobileLayersSheet::setCanvas(KisCanvas2 *canvas)
     if (m_nodeManager) {
         connect(m_nodeManager, &KisNodeManager::sigUiNeedChangeActiveNode,
                 this, &KisMobileLayersSheet::slotNodeActivated);
+        connect(m_nodeManager, &KisNodeManager::sigUiNeedChangeSelectedNodes, this, [this](const KisNodeList &nodes) {
+            auto *selection = m_treeView->selectionModel();
+            const QSignalBlocker blocker(selection);
+            QItemSelection ranges;
+            for (const auto &node : nodes) {
+                const QModelIndex index = m_nodeModel->indexFromNode(node);
+                if (index.isValid()) ranges.select(index, index);
+            }
+            selection->select(ranges, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+        });
         connect(m_nodeModel, &KisNodeModel::toggleIsolateActiveNode,
                 m_nodeManager, &KisNodeManager::toggleIsolateActiveNode);
         slotNodeActivated(m_nodeManager->activeNode());
@@ -385,6 +462,7 @@ void KisMobileLayersSheet::aboutToShow()
 void KisMobileLayersSheet::hideEvent(QHideEvent *event)
 {
     QWidget::hideEvent(event);
+    Q_EMIT resetDragMode();
     m_nodeModel->setIdleTaskManager(nullptr);
 }
 

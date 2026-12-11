@@ -1,0 +1,5 @@
+kis_add_library(avelislayerszipexport MODULE layers_zip_export.cpp)
+target_include_directories(avelislayerszipexport PRIVATE ${QUAZIP_INCLUDE_DIRS})
+target_include_directories(avelislayerszipexport SYSTEM PRIVATE ${PNG_INCLUDE_DIR})
+target_link_libraries(avelislayerszipexport kritaui kritaimpex ${QUAZIP_LIBRARIES})
+install(TARGETS avelislayerszipexport DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
