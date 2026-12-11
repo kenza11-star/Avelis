@@ -15,7 +15,7 @@ jobs:
     env:
       PACKAGE: org.avelis.paint.debug
       ACTIVITY: org.avelis.paint.debug/org.krita.android.MainActivity
-      BUILD_RUN: '48677692420'
+      BUILD_RUN: '48678997454'
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -52,7 +52,8 @@ jobs:
           adb shell svc wifi disable
           adb shell svc data disable
           test "$(adb shell settings get global airplane_mode_on | tr -d '\r')" = 1
-      - name: Download and audit the APK built from the recovery commit
+      - name: Download and audit the rebuilt APK
+        id: apk
         shell: bash
         run: |
           deadline=$((SECONDS + 4000))
@@ -83,6 +84,7 @@ jobs:
         run: |
           python3 build-tools/verify-avelis-mobile-screens.py "$RUNNER_TEMP/avelis-runtime/screens"
       - name: Verify fresh startup and repeated offline cold starts and warm resumes
+        if: ${{ !cancelled() && steps.apk.outcome == 'success' }}
         shell: bash
         run: |
           adb shell pm clear "$PACKAGE"
@@ -95,6 +97,7 @@ jobs:
             exit 1
           fi
       - name: Record the candidate Android drawing trace
+        if: ${{ !cancelled() && steps.apk.outcome == 'success' }}
         shell: bash
         run: |
           python3 build-tools/verify-android-drawing.py "$RUNNER_TEMP/avelis-runtime/candidate-drawing"

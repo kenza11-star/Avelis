@@ -114,7 +114,7 @@ def start(marker, force_stop=True):
 
 def render_panels(orientation):
     shot(f'{orientation}-editor')
-    for panel, control, x in [('brush', 'Brushes', .215), ('color', 'Color', .5), ('layers', 'Layers', .645)]:
+    for panel, control, x in [('brush', 'Brushes', .286), ('color', 'Color', .5), ('layers', 'Layers', .607)]:
         required_click(control, (x, .95))
         time.sleep(1.2)
         shot(f'{orientation}-{panel}')
@@ -147,7 +147,7 @@ def canvas_ink():
 
 
 def save_and_reopen():
-    required_click('Save artwork', (.785, .95))
+    required_click('Save artwork', (.714, .95))
     shot('portrait-save')
     adb('shell', 'input', 'keyevent', 'KEYCODE_MOVE_END')
     for _ in range(len('Untitled')):
@@ -159,7 +159,9 @@ def save_and_reopen():
         try:
             finished = adb('exec-out', 'run-as', PACKAGE, 'cat', path, timeout=10)
             with zipfile.ZipFile(io.BytesIO(finished)) as project:
-                project.testzip()
+                corrupt = project.testzip()
+                if corrupt:
+                    raise RuntimeError(f'Saved artwork had a corrupt item: {corrupt}')
                 xml = project.read('maindoc.xml')
                 if b'<IMAGE ' not in xml or b'width="2048"' not in xml or b'height="2048"' not in xml:
                     raise RuntimeError('Canvas was not saved with the confirmed dimensions')
@@ -169,7 +171,7 @@ def save_and_reopen():
             time.sleep(.5)
     else:
         raise RuntimeError('Save did not create a readable 2048 × 2048 Krita project')
-    required_click('Return to gallery', (.93, .95))
+    required_click('Return to gallery', (.821, .95))
     shot('portrait-gallery-after-save')
     required_click('AvelisSmoke')
     shot('portrait-reopened')
@@ -203,7 +205,7 @@ def smoke():
 
     rotate(1, True)
     render_panels('landscape')
-    required_click('Return to gallery', (.93, .95))
+    required_click('Return to gallery', (.821, .95))
     shot('landscape-gallery')
     required_click('New', (.12, .95))
     shot('landscape-new-canvas')
