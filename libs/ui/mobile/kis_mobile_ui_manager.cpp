@@ -25,9 +25,11 @@
 #include <QLayout>
 #include <QKeyEvent>
 #include <QMenuBar>
+#include <QMdiArea>
 #include <QScreen>
 #include <QSignalBlocker>
 #include <QStatusBar>
+#include <QTabBar>
 #include <QTimer>
 #include <QToolBar>
 #include <QToolButton>
@@ -209,6 +211,9 @@ void KisMobileUiManager::hideDesktopChrome()
     }
 
     rememberAndHide(m_window->statusBar());
+    for (auto *bar : m_window->findChildren<QTabBar *>()) {
+        if (qobject_cast<QMdiArea *>(bar->parentWidget())) rememberAndHide(bar);
+    }
 }
 
 void KisMobileUiManager::showDesktopChrome()
@@ -233,6 +238,7 @@ void KisMobileUiManager::rememberAndHide(QWidget *widget)
 
     if (!m_desktopChrome.contains(widget)) {
         m_desktopChrome.insert(widget, widget->isVisible());
+        connect(widget, &QObject::destroyed, this, [this, widget] { m_desktopChrome.remove(widget); });
         widget->installEventFilter(this);
         if (QDockWidget *dock = qobject_cast<QDockWidget *>(widget)) {
             connect(dock->toggleViewAction(), &QAction::triggered, this, [this, dock]() {
@@ -260,6 +266,12 @@ bool KisMobileUiManager::eventFilter(QObject *watched, QEvent *event)
 
     QWidget *widget = qobject_cast<QWidget *>(watched);
     if (!widget) return QObject::eventFilter(watched, event);
+
+    if (!m_desktopChrome.contains(widget) && m_window && m_window->isAncestorOf(widget)
+            && qobject_cast<QTabBar *>(widget) && qobject_cast<QMdiArea *>(widget->parentWidget())) {
+        rememberAndHide(widget);
+        return true;
+    }
 
     // Desktop chrome must never come back while the mobile UI owns the window:
     // Krita actions (canvas-only mode, view changes, …) try to re-show it.

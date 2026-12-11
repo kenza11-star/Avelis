@@ -1055,7 +1055,8 @@ void KisMainWindow::customizeTabBar()
 
 bool KisMainWindow::canvasDetached() const
 {
-    return centralWidget() != d->widgetStack;
+    const QWidget *central = centralWidget();
+    return !central || (central != d->widgetStack && !central->isAncestorOf(d->widgetStack));
 }
 
 void KisMainWindow::setCanvasDetached(bool detach)

@@ -22,12 +22,14 @@
 #include <KisTagFilterResourceProxyModel.h>
 #include <KisTagModel.h>
 #include <kis_paintop_preset.h>
+#include <kactioncollection.h>
 #include <klocalizedstring.h>
 
 #include "KisViewManager.h"
 #include "kis_action.h"
 #include "kis_action_manager.h"
 #include "kis_canvas_resource_provider.h"
+#include "kis_config.h"
 #include "kis_mobile_widgets.h"
 #include "kis_paintop_box.h"
 #include "widgets/KisBrushStrokePreviewCache.h"
@@ -192,9 +194,14 @@ KisMobileBrushSheet::KisMobileBrushSheet(KisViewManager *viewManager, QWidget *p
     const QStringList actions {QStringLiteral("set_no_brush_smoothing"), QStringLiteral("set_simple_brush_smoothing"),
         QStringLiteral("set_weighted_brush_smoothing"), QStringLiteral("set_stabilizer_brush_smoothing"),
         QStringLiteral("set_pixel_perfect_smoothing")};
-    for (const QString &name : actions) {
-        QAction *action = viewManager ? viewManager->actionManager()->actionByName(name) : nullptr;
-        if (action) m_smoothing->addItem(action->text().remove(QLatin1Char('&')), QVariant::fromValue(action));
+    for (int mode = 0; mode < actions.size(); ++mode) {
+        QAction *action = viewManager ? viewManager->actionCollection()->action(actions[mode]) : nullptr;
+        if (action) {
+            QString label = action->text().remove(QLatin1Char('&'));
+            if (label.contains(QLatin1Char(':'))) label = label.section(QLatin1Char(':'), 1).trimmed();
+            m_smoothing->addItem(label, QVariant::fromValue(action));
+            m_smoothing->setItemData(m_smoothing->count() - 1, mode, Qt::UserRole + 1);
+        }
     }
     if (m_smoothing->count() > 0) {
         layout->addLayout(smoothingRow);
@@ -240,11 +247,7 @@ void KisMobileBrushSheet::aboutToShow()
         m_flow->setValue(m_provider->flow() * 100.0);
     }
     const QSignalBlocker block(m_smoothing);
-    for (int i = 0; i < m_smoothing->count(); ++i) {
-        if (auto *action = m_smoothing->itemData(i).value<QAction *>(); action && action->isChecked()) {
-            m_smoothing->setCurrentIndex(i);
-            break;
-        }
-    }
+    const int mode = m_smoothing->findData(KisConfig(true).lineSmoothingType(), Qt::UserRole + 1);
+    if (mode >= 0) m_smoothing->setCurrentIndex(mode);
     updateFavoriteButton();
 }

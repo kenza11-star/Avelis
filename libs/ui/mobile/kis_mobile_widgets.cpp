@@ -53,13 +53,14 @@ KisMobileSheet::KisMobileSheet(const QString &title, QWidget *parent)
     titleFont.setPixelSize(15);
     m_titleLabel->setFont(titleFont);
 
-    m_closeButton = KisMobileStyle::createIconButton(m_header,
+    auto *closeButton = KisMobileStyle::createIconButton(m_header,
                                                      i18n("Close"),
                                                      KisMobileStyle::smallButtonSize,
                                                      KisMobileStyle::smallIconSize);
-    m_closeButton->setAccessibleName(i18n("Close panel"));
-    m_closeButton->setText(QStringLiteral("×"));
-    m_closeButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    closeButton->setAccessibleName(i18n("Close panel"));
+    closeButton->setText(QStringLiteral("×"));
+    closeButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    m_closeButton = closeButton;
 
     headerLayout->addWidget(m_titleLabel, 1);
     headerLayout->addWidget(m_closeButton, 0, Qt::AlignVCenter);
